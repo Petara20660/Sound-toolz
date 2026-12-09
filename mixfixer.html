@@ -155,9 +155,6 @@
     <div class="fixrow" id="fixrow">
       <button class="fixbtn" id="applyfix">&#128295; Apply Auto-Fix</button>
       <span class="spin" id="fixspin" aria-label="Rendering fixed version"></span>
-      <label class="slabel">Fix strength
-        <input type="range" id="fixStrength" min="0" max="100" value="100"><b id="strengthVal">100%</b>
-      </label>
       <span class="fixhint">Builds a corrective EQ + loudness trim from the findings above, renders a fixed version and lets you A/B it against the original instantly. Your original file is never modified.</span>
     </div>
     <div class="fixpanel" id="fixpanel">
@@ -237,8 +234,11 @@ function fft(re, im){ // in-place radix-2
 function hann(n){ const w=new Float64Array(n); for(let i=0;i<n;i++) w[i]=0.5-0.5*Math.cos(2*Math.PI*i/(n-1)); return w; }
 
 /* Approximate integrated LUFS (ITU-R BS.1770-style K-weighting, mono/stereo sum) */
+let loudScratchL=null, loudScratchR=null;
 function measureLoudness(L, R, sr){
-  const n = L.length, kL = new Float64Array(n), kR = new Float64Array(n);
+  const n = L.length;
+  let kL = loudScratchL, kR = loudScratchR;
+  if(!kL || kL.length !== n){ kL = loudScratchL = new Float64Array(n); kR = loudScratchR = new Float64Array(n); }
   const stages = [ makeBiquad("highshelf",1681,0.707,3.999,sr), makeBiquad("highpass",38,0.5,0,sr) ];
   for(const ch of [[L,kL],[R,kR]]){
     for(const s of stages){ for(let i=0;i<n;i++) ch[1][i]=s.process(ch[0][i]); for(const k in s){ if(k[0]!=='x'&&k[0]!=='y') continue; s[k]=0; } }
@@ -256,6 +256,64 @@ function measureLoudness(L, R, sr){
   const rel = loud(sum/cnt) - 10; sum=0; cnt=0;
   for(const b of blocks) if(loud(b) > -70 && loud(b) > rel){ sum+=b; cnt++; }
   return cnt ? loud(sum/cnt) : -70;
+}
+
+/* Run work(i0,i1) over [0,n) in self-timing slices of roughly 40 ms so long
+   DSP passes never block the main thread; done() fires only if alive() stays true. */
+function chunkedRun(n, work, done, alive){
+  let i = 0;
+  const step = Math.max(131072, Math.floor(n/200));
+  (function slice(){
+    if(alive && !alive()) return;
+    const t0 = Date.now();
+    let i1 = i;
+    do { i1 = Math.min(n, i1+step); work(i, i1); i = i1; } while(i < n && Date.now()-t0 < 40);
+    if(i < n) setTimeout(slice, 0); else done();
+  })();
+}
+
+/* Same K-weighting measurement as measureLoudness, but time-sliced */
+function measureLoudnessAsync(L, R, sr, done, alive){
+  const n = L.length;
+  let kL = loudScratchL, kR = loudScratchR;
+  if(!kL || kL.length !== n){ kL = loudScratchL = new Float64Array(n); kR = loudScratchR = new Float64Array(n); }
+  const stages = [ makeBiquad("highshelf",1681,0.707,3.999,sr), makeBiquad("highpass",38,0.5,0,sr) ];
+  let si = 0, ch = 0;
+  const resetState = s => { for(const k in s){ if(k[0]!=='x'&&k[0]!=='y') continue; s[k]=0; } };
+  (function filterStage(){
+    if(alive && !alive()) return;
+    const s = stages[si], src = ch===0 ? L : R, dst = ch===0 ? kL : kR;
+    chunkedRun(n, (i0,i1)=>{ for(let i=i0;i<i1;i++) dst[i] = s.process(src[i]); },
+      ()=>{
+        resetState(s); ch++;
+        if(ch > 1){ ch = 0; si++; }
+        if(si < stages.length) setTimeout(filterStage, 0); else blocks();
+      }, alive);
+  })();
+  function blocks(){
+    if(alive && !alive()) return;
+    const block = Math.round(0.4*sr), hop = Math.round(0.1*sr);
+    const nB = Math.max(0, Math.floor((n-block)/hop)+1);
+    const bs = new Float64Array(nB);
+    let b = 0;
+    (function slice(){
+      if(alive && !alive()) return;
+      const end = Math.min(nB, b+100);
+      for(; b<end; b++){
+        let ms=0; const start=b*hop;
+        for(let i=0;i<block;i++){ ms += kL[start+i]*kL[start+i] + kR[start+i]*kR[start+i]; }
+        bs[b] = ms/block;
+      }
+      if(b < nB) return setTimeout(slice, 0);
+      const loud = v => -0.691 + 10*Math.log10(Math.max(v,1e-12));
+      let sum=0,cnt=0;
+      for(const x of bs) if(loud(x) > -70){ sum+=x; cnt++; }
+      if(!cnt) return done(-70);
+      const rel = loud(sum/cnt) - 10; sum=0; cnt=0;
+      for(const x of bs) if(loud(x) > -70 && loud(x) > rel){ sum+=x; cnt++; }
+      done(cnt ? loud(sum/cnt) : -70);
+    })();
+  }
 }
 
 /* ================= Genre reference curves (heuristic, octave-band dB, adjustable data) ================= */
@@ -321,37 +379,46 @@ function load(file){
 }
 
 /* Average octave-band spectrum shape of a stereo signal (null if silent) */
-function computeBandShape(chL, chR, sr, n, onProgress){
+function computeBandShape(chL, chR, sr, n, onProgress, onDone){
   const N = 8192, win = hann(N), spec = new Float64Array(N/2);
   const skip = Math.floor(n*0.05), usable = n - 2*skip, count = Math.min(24, Math.max(1, Math.floor(usable/N)));
   let used=0;
-  for(let w=0; w<count; w++){
+  const oneWindow = w => {
     const start = skip + Math.floor(w*(usable-count)/count);
     let rms=0; for(let i=0;i<N;i+=8){ const s=chL[start+i]+chR[start+i]; rms+=s*s; } rms=Math.sqrt(rms/(N/8));
-    if(rms < 1e-4) continue;
+    if(rms < 1e-4) return;
     const re=new Float64Array(N), im=new Float64Array(N);
     for(let i=0;i<N;i++){ const m=(chL[start+i]+chR[start+i])/2; re[i]=m*win[i]; }
     fft(re,im);
     for(let k=0;k<N/2;k++) spec[k]+= re[k]*re[k]+im[k]*im[k];
     used++;
     if(onProgress) onProgress((w+1)/count);
-  }
-  if(!used) return null;
-  for(let k=0;k<N/2;k++) spec[k]/=used;
-  const binHz = sr/N, bandDb = BANDS.map(f=>{
-    const f1 = f/Math.pow(2,1/6), f2 = f*Math.pow(2,1/6);
-    let e=0,c=0;
-    for(let k=1;k<N/2;k++){ const hz=k*binHz; if(hz>=f1&&hz<f2){ e+=spec[k]; c++; } }
-    if(!c){ // below bin resolution: take nearest bins
-      const k0=Math.max(1,Math.round(f/binHz)); e=spec[k0]; c=1;
-      for(let k=Math.max(1,k0-1);k<=k0+1;k++) e+=spec[k];
-      c=3;
-    }
-    return 10*Math.log10(e/c + 1e-24);
-  });
-  // normalize shape: remove overall tilt offset so only distribution matters here
-  const mean = bandDb.reduce((a,b)=>a+b,0)/bandDb.length;
-  return bandDb.map(v=>v-mean);
+  };
+  const finalize = () => {
+    if(!used) return null;
+    for(let k=0;k<N/2;k++) spec[k]/=used;
+    const binHz = sr/N, bandDb = BANDS.map(f=>{
+      const f1 = f/Math.pow(2,1/6), f2 = f*Math.pow(2,1/6);
+      let e=0,c=0;
+      for(let k=1;k<N/2;k++){ const hz=k*binHz; if(hz>=f1&&hz<f2){ e+=spec[k]; c++; } }
+      if(!c){ // below bin resolution: take nearest bins
+        const k0=Math.max(1,Math.round(f/binHz)); e=spec[k0]; c=1;
+        for(let k=Math.max(1,k0-1);k<=k0+1;k++) e+=spec[k];
+        c=3;
+      }
+      return 10*Math.log10(e/c + 1e-24);
+    });
+    // normalize shape: remove overall tilt offset so only distribution matters here
+    const mean = bandDb.reduce((a,b)=>a+b,0)/bandDb.length;
+    return bandDb.map(v=>v-mean);
+  };
+  if(!onDone){ for(let w=0; w<count; w++) oneWindow(w); return finalize(); }
+  let w=0;
+  (function slice(){
+    const end = Math.min(count, w+3);
+    for(; w<end; w++) oneWindow(w);
+    if(w<count) setTimeout(slice, 0); else onDone(finalize());
+  })();
 }
 
 function analyze(buffer){
@@ -554,13 +621,13 @@ function finiteOrZero(a){
 let lastBuffer=null, FIX=null;
 
 function resetFix(){
-  FIX=null; eqL=null; eqR=null; eqOrigL=null; eqOrigR=null; eqBands=0; renderGen++;
+  FIX=null; eqL=null; eqR=null; eqOrigL=null; eqOrigR=null; eqBands=0; eqLufs=-70;
+  renderGen++; fullRenderBusy=false; pendingFast=false; fastBusy=false;
   clearTimeout(trimTimer); clearTimeout(strTimer);
   stop();
   $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
   $("legendFixed").style.display="none";
-  $("fixStrength").value=100; $("fixStrength2").value=100;
-  $("strengthVal").textContent="100%"; $("strengthVal2").textContent="100%";
+  $("fixStrength2").value=100; $("strengthVal2").textContent="100%";
   $("bassTrim").value=0; $("bassVal").textContent="0.0 dB";
   $("trebleTrim").value=0; $("trebleVal").textContent="0.0 dB";
   $("fixspin").classList.remove("on");
@@ -585,8 +652,8 @@ function buildFixSteps(m, intensity){
   return steps;
 }
 
-function renderFix(steps, chL, chR, sr, onProgress){
-  let L = Float32Array.from(chL), R = Float32Array.from(chR);
+function renderFix(steps, chL, chR, sr, onProgress, inPlace){
+  let L = inPlace ? chL : Float32Array.from(chL), R = inPlace ? chR : Float32Array.from(chR);
   steps.forEach((st,si)=>{
     const [kind,a,b,c]=st;
     let fl,fr;
@@ -616,90 +683,170 @@ function renderFix(steps, chL, chR, sr, onProgress){
    trims re-render from that cache with only 2 filter passes, so both strength
    and trim sliders update the audio almost instantly without re-rendering
    the whole EQ chain. */
-let eqL=null, eqR=null, eqOrigL=null, eqOrigR=null, eqSr=0, eqBands=0, renderGen=0, trimTimer=null, strTimer=null;
+let eqL=null, eqR=null, eqOrigL=null, eqOrigR=null, eqSr=0, eqBands=0, eqLufs=-70,
+    renderGen=0, fullRenderBusy=false, pendingFast=false, fastBusy=false, trimTimer=null, strTimer=null;
 
 function currentSettings(){
   return {
-    intensity: Math.max(0, Math.min(100, +$("fixStrength").value || 0)) / 100,
+    intensity: Math.max(0, Math.min(100, +$("fixStrength2").value || 0)) / 100,
     bass: (+$("bassTrim").value)/10,
     treble: (+$("trebleTrim").value)/10
   };
 }
 
 function renderFixVersion(){
-  if(!lastMetrics || !lastBuffer){ return; }
+  if(!lastMetrics || !lastBuffer || fullRenderBusy) return;
   const gen = ++renderGen;
+  fullRenderBusy = true;
   const sr = lastBuffer.sampleRate,
         chL = finiteOrZero(lastBuffer.getChannelData(0)),
         chR = lastBuffer.numberOfChannels>1 ? finiteOrZero(lastBuffer.getChannelData(1)) : chL;
   meterWrap.style.display="block";
   $("fixspin").classList.add("on");
+  $("applyfix").disabled = true;
   status.textContent = "Rendering fixed version ...";
-  setTimeout(()=>{
-    if(gen !== renderGen) return;
-    // two-pass correction: pass 2 fixes the residual left by filter interactions
-    let curL = chL, curR = chR, shapeCur = lastMetrics.shape, totalSteps = 0;
-    for(let iter=0; iter<2; iter++){
-      const st = buildFixSteps({ shape: shapeCur, lufs: 0 });
-      if(!st || !st.length) break;
-      totalSteps += st.length;
-      const [nL,nR] = renderFix(st, curL, curR, sr,
-        f=>{ meter.style.width=(50*(iter+f)/2)+"%"; });
-      curL = nL; curR = nR;
-      shapeCur = computeBandShape(curL, curR, sr, curL.length,
-        f=>{ meter.style.width=(50+30*(iter+f)/2)+"%"; }) || shapeCur;
+  let curL = Float32Array.from(chL), curR = Float32Array.from(chR),
+      shapeCur = lastMetrics.shape, totalSteps = 0, iter = 0;
+
+  const abort = () => { fullRenderBusy = false; $("fixspin").classList.remove("on"); };
+
+  function runSteps(steps, si){
+    if(gen !== renderGen) return abort();
+    if(si >= steps.length){
+      iter++;
+      computeBandShape(curL, curR, sr, curL.length,
+        f=>{ meter.style.width = Math.min(90, 45*iter)+"%"; },
+        sh=>{ if(gen !== renderGen) return abort(); shapeCur = sh || shapeCur; setTimeout(nextPass, 0); });
+      return;
     }
-    if(gen !== renderGen) return;
-    eqL = Float32Array.from(curL); eqR = Float32Array.from(curR); eqSr = sr; eqBands = totalSteps;
-    eqOrigL = chL; eqOrigR = chR;
-    finishFast(gen);
-  }, 30);
+    const [kind,a,b,c] = steps[si];
+    let fl, fr;
+    if(kind==="peak")  { fl=makeBiquad("peaking",a,b,c,sr);  fr=makeBiquad("peaking",a,b,c,sr); }
+    if(kind==="lshelf"){ fl=makeBiquad("lowshelf",a,b,c,sr); fr=makeBiquad("lowshelf",a,b,c,sr); }
+    if(kind==="hshelf"){ fl=makeBiquad("highshelf",a,b,c,sr);fr=makeBiquad("highshelf",a,b,c,sr); }
+    if(fl){
+      const b0=fl.b0,b1=fl.b1,b2=fl.b2,a1=fl.a1,a2=fl.a2,
+            c0=fr.b0,c1=fr.b1,c2=fr.b2,d1=fr.a1,d2=fr.a2;
+      let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
+      const n = curL.length, CH = 262144;
+      let i = 0;
+      (function slice(){
+        if(gen !== renderGen) return abort();
+        const end = Math.min(n, i+CH);
+        for(; i<end; i++){
+          const x=curL[i], y=b0*x+b1*lx1+b2*lx2-a1*ly1-a2*ly2;
+          lx2=lx1; lx1=x; ly2=ly1; ly1=y; curL[i]=y;
+          const u=curR[i], v=c0*u+c1*rx1+c2*rx2-d1*ry1-d2*ry2;
+          rx2=rx1; rx1=u; ry2=ry1; ry1=v; curR[i]=v;
+        }
+        meter.style.width = Math.min(95, (45*iter) + 45*((si + i/n)/steps.length)/2)+"%";
+        if(i < n) setTimeout(slice, 0);
+        else setTimeout(()=>runSteps(steps, si+1), 0);
+      })();
+    } else {
+      if(kind==="gain"){ const g=Math.pow(10,a/20);
+        for(let i=0;i<curL.length;i++){ curL[i]*=g; curR[i]*=g; } }
+      setTimeout(()=>runSteps(steps, si+1), 0);
+    }
+  }
+
+  function nextPass(){
+    if(gen !== renderGen) return abort();
+    const st = iter < 2 ? buildFixSteps({ shape: shapeCur, lufs: 0 }) : null;
+    if(!st || !st.length){
+      eqL = curL; eqR = curR; eqSr = sr; eqBands = totalSteps;
+      eqOrigL = chL; eqOrigR = chR;
+      measureLoudnessAsync(eqL, eqR, sr, lufs=>{
+        if(gen !== renderGen) return abort();
+        eqLufs = lufs;
+        fullRenderBusy = false; pendingFast = false;
+        finishFast(gen);
+      }, ()=>gen===renderGen);
+      return;
+    }
+    totalSteps += st.length;
+    runSteps(st, 0);
+  }
+
+  nextPass();
 }
 
 function finishFast(gen, intensity){
-  if(gen !== renderGen || !eqL || !lastMetrics) return;
-  const sr = eqSr;
-  const st = currentSettings();
-  intensity = (intensity===undefined || intensity===null) ? st.intensity : intensity;
+  if(gen !== renderGen || fullRenderBusy || !eqL || !lastMetrics) return;
+  if(fastBusy){ pendingFast = true; return; }
+  fastBusy = true;
   $("fixspin").classList.add("on");
+  const sr = eqSr, st = currentSettings();
+  intensity = (intensity===undefined || intensity===null) ? st.intensity : intensity;
+  const n = eqL.length;
+  const endFast = () => { fastBusy = false; $("fixspin").classList.remove("on"); setTimeout(pumpFast, 0); };
   let L, R;
   if(intensity >= 0.995 || !eqOrigL){
     L = Float32Array.from(eqL); R = Float32Array.from(eqR);
+    afterBlend();
   } else {
-    L = new Float32Array(eqL.length); R = new Float32Array(eqR.length);
+    L = new Float32Array(n); R = new Float32Array(n);
     const ik = 1 - intensity;
-    for(let i=0;i<L.length;i++){
-      L[i] = eqOrigL[i]*ik + eqL[i]*intensity;
-      R[i] = eqOrigR[i]*ik + eqR[i]*intensity;
-    }
+    chunkedRun(n, (i0,i1)=>{
+      for(let i=i0;i<i1;i++){
+        L[i] = eqOrigL[i]*ik + eqL[i]*intensity;
+        R[i] = eqOrigR[i]*ik + eqR[i]*intensity;
+      }
+    }, ()=>{ if(gen !== renderGen) return endFast(); afterBlend(); }, ()=>gen===renderGen);
   }
-  // tone trims (user-controlled) on top of the corrective EQ
-  const trim = [];
-  if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 90, 0.707, st.bass]);
-  if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
-  if(trim.length){ const [tL,tR] = renderFix(trim, L, R, sr); L = tL; R = tR; }
-  // loudness trim toward −14 LUFS; a linear gain shifts LUFS exactly by g dB,
-  // so one measurement + exact offset is enough (limiter only touches peaks)
-  let lufsEq = measureLoudness(L, R, sr);
-  const origLoud = lastMetrics.lufs;
-  // safety net: the render must carry signal. If the blend comes out silent or
-  // non-finite (engine glitch / corrupt data that slipped through), fall back
-  // to the plain full-strength render, then to the original level - the user
-  // must always hear audio from the Fixed button.
-  const badAudio = a => { for(let i=0;i<a.length;i+=8191) if(!isFinite(a[i])) return true; return false; };
-  let src = 0; // 0 = blend, 1 = full-strength render, 2 = original level
-  if(badAudio(L) || badAudio(R) || (lufsEq <= -55 && origLoud > -40)){
-    src = 1; L = Float32Array.from(eqL); R = Float32Array.from(eqR);
-    lufsEq = measureLoudness(L, R, sr);
+
+  function afterBlend(){
+    if(gen !== renderGen) return endFast();
+    // tone trims (user-controlled) on top of the corrective EQ
+    const trim = [];
+    if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 90, 0.707, st.bass]);
+    if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
+    let ti = 0;
+    (function nextTrim(){
+      if(gen !== renderGen) return endFast();
+      if(ti >= trim.length) return measure();
+      const [kind,a,b,c] = trim[ti];
+      const fl = makeBiquad(kind==="lshelf" ? "lowshelf" : "highshelf", a, b, c, sr);
+      const b0=fl.b0,b1=fl.b1,b2=fl.b2,a1=fl.a1,a2=fl.a2;
+      let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
+      chunkedRun(n, (i0,i1)=>{
+        for(let i=i0;i<i1;i++){
+          const x=L[i], y=b0*x+b1*lx1+b2*lx2-a1*ly1-a2*ly2;
+          lx2=lx1; lx1=x; ly2=ly1; ly1=y; L[i]=y;
+          const u=R[i], v=b0*u+b1*rx1+b2*rx2-a1*ry1-a2*ry2;
+          rx2=rx1; rx1=u; ry2=ry1; ry1=v; R[i]=v;
+        }
+      }, ()=>{ ti++; setTimeout(nextTrim, 0); }, ()=>gen===renderGen);
+    })();
+  }
+
+  function measure(){
+    if(gen !== renderGen) return endFast();
+    measureLoudnessAsync(L, R, sr, lufsEq=>{
+      if(gen !== renderGen) return endFast();
+      finish(lufsEq);
+    }, ()=>gen===renderGen);
+  }
+
+  function finish(lufsEq){
+    const origLoud = lastMetrics.lufs;
+    // safety net: the render must carry signal. If the blend comes out silent or
+    // non-finite (engine glitch / corrupt data that slipped through), fall back
+    // to the plain full-strength render, then to the original level - the user
+    // must always hear audio from the Fixed button.
+    const badAudio = a => { for(let i=0;i<a.length;i+=8191) if(!isFinite(a[i])) return true; return false; };
+    let src = 0; // 0 = blend, 1 = full-strength render, 2 = original level
     if(badAudio(L) || badAudio(R) || (lufsEq <= -55 && origLoud > -40)){
-      src = 2; L = Float32Array.from(eqOrigL || eqL); R = Float32Array.from(eqOrigR || eqR);
-      lufsEq = measureLoudness(L, R, sr);
+      src = 1; L = Float32Array.from(eqL); R = Float32Array.from(eqR);
+      lufsEq = (typeof eqLufs === "number" && eqLufs > -55) ? eqLufs : measureLoudness(L, R, sr);
+      if(badAudio(L) || badAudio(R) || (lufsEq <= -55 && origLoud > -40)){
+        src = 2; L = Float32Array.from(eqOrigL || eqL); R = Float32Array.from(eqOrigR || eqR);
+        lufsEq = lastMetrics.lufs;
+      }
+      console.warn("MixFixer: fix render was silent/non-finite - fell back to level", src);
     }
-    console.warn("MixFixer: fix render was silent/non-finite - fell back to level", src);
-  }
-  const g = lufsEq > -55 ? Math.max(-12, Math.min(6, -14 - lufsEq)) : 0;
-  if(Math.abs(g) > 0.05){ const gg = Math.pow(10, g/20);
-    for(let i=0;i<L.length;i++){ L[i]=softLimit(L[i]*gg); R[i]=softLimit(R[i]*gg); } }
+    const g = lufsEq > -55 ? Math.max(-12, Math.min(6, -14 - lufsEq)) : 0;
+    const afterGain = () => {
   const lufsF = lufsEq + g;
   const buf = audioCtx.createBuffer(2, L.length, sr);
   buf.getChannelData(0).set(L); buf.getChannelData(1).set(R);
@@ -719,19 +866,28 @@ function finishFast(gen, intensity){
     `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward −14 LUFS" : "no loudness trim needed"}` +
     (trims.length ? " · your trim: "+trims.join(", ") : "") +
     (src===2 ? " · <b>fix render failed</b> - original level used" : src===1 ? " · blend fallback" : "") + ".";
+  endFast();
   selectAB(1);
   // refresh the before/after spectrum overlay in the background
   setTimeout(()=>{
     if(gen !== renderGen) return;
-    const shapeF = computeBandShape(L, R, sr, L.length);
-    if(gen !== renderGen || !FIX) return;
-    FIX.shape = shapeF || FIX.shape;
-    drawChart(lastShape, FIX.shape);
+    computeBandShape(L, R, sr, L.length, null, shapeF=>{
+      if(gen !== renderGen || !FIX) return;
+      FIX.shape = shapeF || FIX.shape;
+      drawChart(lastShape, FIX.shape);
+    });
   }, 30);
+    };
+    if(Math.abs(g) > 0.05){
+      const gg = Math.pow(10, g/20);
+      chunkedRun(n, (i0,i1)=>{ for(let i=i0;i<i1;i++){ L[i]=softLimit(L[i]*gg); R[i]=softLimit(R[i]*gg); } },
+        ()=>{ if(gen !== renderGen) return endFast(); afterGain(); }, ()=>gen===renderGen);
+    } else afterGain();
+  }
 }
 
 function applyFix(){
-  if(!lastMetrics || !lastBuffer){ return; }
+  if(!lastMetrics || !lastBuffer || fullRenderBusy){ return; }
   status.textContent = "Rendering fixed version ..."; $("applyfix").disabled = true;
   $("fixspin").classList.add("on");
   renderFixVersion();
@@ -808,26 +964,38 @@ function tick(){
 
 $("applyfix").addEventListener("click", applyFix);
 function syncStrength(v){
-  $("fixStrength").value=v; $("fixStrength2").value=v;
-  $("strengthVal").textContent=v+"%"; $("strengthVal2").textContent=v+"%";
+  $("fixStrength2").value=v; $("strengthVal2").textContent=v+"%";
+}
+/* coalesced fast updates: at most one in flight, latest settings win */
+function pumpFast(){
+  if(fullRenderBusy || fastBusy || !eqL || !lastMetrics) return;
+  if(!pendingFast) return;
+  pendingFast = false;
+  finishFast(renderGen);
 }
 function scheduleStrength(){
   clearTimeout(strTimer);
   strTimer=setTimeout(()=>{
     if(!lastMetrics || !lastBuffer) return;
-    if(eqL) finishFast(++renderGen); else renderFixVersion();
+    if(fullRenderBusy){ pendingFast = true; return; }
+    if(eqL) finishFast(renderGen);
+    else status.textContent = "Apply Auto-Fix first \u2014 after that the strength slider updates the fixed audio instantly.";
   }, 350);
 }
 $("fixStrength").addEventListener("input", ()=>{ syncStrength($("fixStrength").value); scheduleStrength(); });
 $("fixStrength2").addEventListener("input", ()=>{ syncStrength($("fixStrength2").value); scheduleStrength(); });
+function fastUpdate(){
+  if(fullRenderBusy){ pendingFast = true; return; }
+  finishFast(renderGen);
+}
 function liveTrim(id, out){
   const v=(+$(id).value)/10; $(out).textContent = (v>0?"+":"")+v.toFixed(1)+" dB";
-  if(FIX){ const gen=++renderGen; clearTimeout(trimTimer); trimTimer=setTimeout(()=>finishFast(gen), 140); }
+  if(FIX){ clearTimeout(trimTimer); trimTimer=setTimeout(fastUpdate, 140); }
 }
 $("bassTrim").addEventListener("input", ()=>liveTrim("bassTrim","bassVal"));
 $("trebleTrim").addEventListener("input", ()=>liveTrim("trebleTrim","trebleVal"));
-$("bassTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); finishFast(++renderGen); } });
-$("trebleTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); finishFast(++renderGen); } });
+$("bassTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
+$("trebleTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
 $("play").addEventListener("click", ()=> playing ? pause() : play());
 $("abOrig").addEventListener("click", ()=>selectAB(0));
 $("abFixed").addEventListener("click", ()=>selectAB(1));
