@@ -60,6 +60,10 @@
   .dlbtn{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:8px 14px;font-size:12px;cursor:pointer}
   .dlbtn:hover{color:var(--text);border-color:var(--accent)}
   .fixstat{font-size:13px;color:var(--muted);margin-top:12px;line-height:1.5}
+  input[type=range]{accent-color:var(--accent);vertical-align:middle;width:110px}
+  .slabel{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px;white-space:nowrap}
+  .slabel b{color:var(--text);font-weight:600;min-width:44px;font-variant-numeric:tabular-nums}
+  .trimrow{margin-top:12px;flex-wrap:wrap;gap:18px}
   .fixstat b{color:var(--accent)}
   @media(max-width:560px){.metrics{grid-template-columns:repeat(2,1fr)}}
 </style>
@@ -140,6 +144,9 @@
     <div class="findings" id="findings"></div>
     <div class="fixrow" id="fixrow">
       <button class="fixbtn" id="applyfix">&#128295; Apply Auto-Fix</button>
+      <label class="slabel">Fix strength
+        <input type="range" id="fixStrength" min="0" max="100" value="100"><b id="strengthVal">100%</b>
+      </label>
       <span class="fixhint">Builds a corrective EQ + loudness trim from the findings above, renders a fixed version and lets you A/B it against the original instantly. Your original file is never modified.</span>
     </div>
     <div class="fixpanel" id="fixpanel">
@@ -150,6 +157,15 @@
         <div class="seek" id="seek"><i id="pos"></i></div>
         <div class="time" id="time">0:00 / 0:00</div>
         <button class="dlbtn" id="dl">&#11015; Fixed WAV</button>
+      </div>
+      <div class="prow trimrow">
+        <label class="slabel">Bass trim
+          <input type="range" id="bassTrim" min="-40" max="40" value="0"><b id="bassVal">0.0 dB</b>
+        </label>
+        <label class="slabel">Treble trim
+          <input type="range" id="trebleTrim" min="-40" max="40" value="0"><b id="trebleVal">0.0 dB</b>
+        </label>
+        <span class="fixhint">Tone trims apply on top of the fix — release a slider to re-render.</span>
       </div>
       <div class="fixstat" id="fixstat"></div>
     </div>
@@ -481,17 +497,23 @@ function resetFix(){
   FIX=null; stop();
   $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
   $("legendFixed").style.display="none";
+  $("fixStrength").value=100; $("strengthVal").textContent="100%";
+  $("bassTrim").value=0; $("bassVal").textContent="0.0 dB";
+  $("trebleTrim").value=0; $("trebleVal").textContent="0.0 dB";
 }
 
-function buildFixSteps(m){
+function buildFixSteps(m, intensity){
   const genre=$("genre").value, ref=REFERENCE_CURVES[genre];
   const rmean = BANDS.reduce((a,b)=>a+ref[b],0)/BANDS.length;
   const dev = m.shape.map((v,i)=>v-(ref[BANDS[i]]-rmean)); // zero-mean reference
   const steps=[], cap=v=>Math.max(-6,Math.min(6,v));
+  const k = (intensity===undefined || intensity===null) ? 1 : intensity;
+  // soften the top end: full-strength presence/air boosts read as harsh
+  const bandScale = i => i>=7 ? 0.7 : (i===6 ? 0.85 : 1);
   // correct every band (small deviations too) so the corrections stay zero-sum:
   // skipping small bands would shift the whole curve by the mean applied gain
   dev.forEach((d,i)=>{
-    const g = cap(-d*0.9); // correct 90% of the deviation, capped at ±6 dB
+    const g = cap(-d*0.9*k*bandScale(i)); // 90% of the deviation, capped at ±6 dB
     if(i===0) steps.push(["lshelf",45,0.707,g]);
     else if(i===BANDS.length-1) steps.push(["hshelf",11000,0.707,g]);
     else steps.push(["peak",BANDS[i],1.2,g]);
@@ -515,10 +537,9 @@ function renderFix(steps, chL, chR, sr, onProgress){
   return [L,R];
 }
 
-function applyFix(){
+function renderFixVersion(){
   if(!lastMetrics || !lastBuffer){ return; }
-  const steps = buildFixSteps(lastMetrics);
-  status.textContent = "Rendering fixed version ..."; $("applyfix").disabled = true;
+  const intensity = Math.max(0, Math.min(100, +$("fixStrength").value || 0)) / 100;
   const sr = lastBuffer.sampleRate,
         chL = lastBuffer.getChannelData(0),
         chR = lastBuffer.numberOfChannels>1 ? lastBuffer.getChannelData(1) : chL;
@@ -527,8 +548,8 @@ function applyFix(){
     // two-pass correction: pass 2 fixes the residual left by filter interactions
     let curL = chL, curR = chR, shapeCur = lastMetrics.shape, totalSteps = 0;
     for(let iter=0; iter<2; iter++){
-      const st = buildFixSteps({ shape: shapeCur, lufs: 0 });
-      if(!st) break;
+      const st = buildFixSteps({ shape: shapeCur, lufs: 0 }, intensity);
+      if(!st || !st.length) break;
       totalSteps += st.length;
       const [nL,nR] = renderFix(st, curL, curR, sr,
         f=>{ meter.style.width=(50*(iter+f)/2)+"%"; });
@@ -537,7 +558,13 @@ function applyFix(){
         f=>{ meter.style.width=(50+30*(iter+f)/2)+"%"; }) || shapeCur;
     }
     const L = Float32Array.from(curL), R = Float32Array.from(curR);
-    // loudness trim toward −14 LUFS, measured on the EQ'd signal
+    // tone trims (user-controlled) on top of the corrective EQ
+    const bass = (+$("bassTrim").value)/10, treble = (+$("trebleTrim").value)/10;
+    const trim = [];
+    if(Math.abs(bass) > 0.05) trim.push(["lshelf", 90, 0.707, bass]);
+    if(Math.abs(treble) > 0.05) trim.push(["hshelf", 8000, 0.707, treble]);
+    if(trim.length){ const [tL,tR] = renderFix(trim, L, R, sr); L.set(tL); R.set(tR); }
+    // loudness trim toward −14 LUFS, measured after EQ + trims
     const lufsEq = measureLoudness(L, R, sr);
     const g = Math.max(-12, Math.min(6, -14 - lufsEq));
     if(Math.abs(g) > 0.05){ const gg = Math.pow(10, g/20);
@@ -546,19 +573,29 @@ function applyFix(){
     const shapeF = computeBandShape(L, R, sr, L.length, f=>{ meter.style.width=(80+20*f)+"%"; });
     const buf = audioCtx.createBuffer(2, L.length, sr);
     buf.getChannelData(0).set(L); buf.getChannelData(1).set(R);
-    FIX = { L, R, sr, buffer: buf, lufs: lufsF, shape: shapeF || lastMetrics.shape, gainDb: g, bands: totalSteps };
+    FIX = { L, R, sr, buffer: buf, lufs: lufsF, shape: shapeF || lastMetrics.shape, gainDb: g, bands: totalSteps, intensity };
     meterWrap.style.display="none"; meter.style.width="0";
     status.textContent = "Fixed version ready — A/B it below (switching keeps the position).";
     $("applyfix").disabled = false;
     $("fixrow").style.display="none"; $("fixpanel").style.display="block";
     $("legendFixed").style.display="inline";
     drawChart(lastShape, FIX.shape);
+    const trims = [];
+    if(Math.abs(bass) > 0.05) trims.push("bass "+(bass>0?"+":"")+bass.toFixed(1)+" dB");
+    if(Math.abs(treble) > 0.05) trims.push("treble "+(treble>0?"+":"")+treble.toFixed(1)+" dB");
     $("fixstat").innerHTML =
       `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) · ` +
-      `${steps.length}+ corrective EQ bands applied (2-pass) · ` +
-      `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward −14 LUFS" : "no loudness trim needed"}.`;
+      `${totalSteps} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength · ` +
+      `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward −14 LUFS" : "no loudness trim needed"}` +
+      (trims.length ? " · your trim: "+trims.join(", ") : "") + ".";
     selectAB(1);
   }, 30);
+}
+
+function applyFix(){
+  if(!lastMetrics || !lastBuffer){ return; }
+  status.textContent = "Rendering fixed version ..."; $("applyfix").disabled = true;
+  renderFixVersion();
 }
 
 /* ================= A/B player ================= */
@@ -604,6 +641,11 @@ function tick(){
 }
 
 $("applyfix").addEventListener("click", applyFix);
+$("fixStrength").addEventListener("input", ()=>{ $("strengthVal").textContent = $("fixStrength").value+"%"; });
+$("bassTrim").addEventListener("input", ()=>{ const v=(+$("bassTrim").value)/10; $("bassVal").textContent = (v>0?"+":"")+v.toFixed(1)+" dB"; });
+$("trebleTrim").addEventListener("input", ()=>{ const v=(+$("trebleTrim").value)/10; $("trebleVal").textContent = (v>0?"+":"")+v.toFixed(1)+" dB"; });
+$("bassTrim").addEventListener("change", ()=>{ if(FIX) renderFixVersion(); });
+$("trebleTrim").addEventListener("change", ()=>{ if(FIX) renderFixVersion(); });
 $("play").addEventListener("click", ()=> playing ? pause() : play());
 $("abOrig").addEventListener("click", ()=>selectAB(0));
 $("abFixed").addEventListener("click", ()=>selectAB(1));
