@@ -797,27 +797,7 @@ function finishFast(gen, intensity){
 
   function afterBlend(){
     if(gen !== renderGen) return endFast();
-    // tone trims (user-controlled) on top of the corrective EQ
-    const trim = [];
-    if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 90, 0.707, st.bass]);
-    if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
-    let ti = 0;
-    (function nextTrim(){
-      if(gen !== renderGen) return endFast();
-      if(ti >= trim.length) return measure();
-      const [kind,a,b,c] = trim[ti];
-      const fl = makeBiquad(kind==="lshelf" ? "lowshelf" : "highshelf", a, b, c, sr);
-      const b0=fl.b0,b1=fl.b1,b2=fl.b2,a1=fl.a1,a2=fl.a2;
-      let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
-      chunkedRun(n, (i0,i1)=>{
-        for(let i=i0;i<i1;i++){
-          const x=L[i], y=b0*x+b1*lx1+b2*lx2-a1*ly1-a2*ly2;
-          lx2=lx1; lx1=x; ly2=ly1; ly1=y; L[i]=y;
-          const u=R[i], v=b0*u+b1*rx1+b2*rx2-a1*ry1-a2*ry2;
-          rx2=rx1; rx1=u; ry2=ry1; ry1=v; R[i]=v;
-        }
-      }, ()=>{ ti++; setTimeout(nextTrim, 0); }, ()=>gen===renderGen);
-    })();
+    measure();
   }
 
   function measure(){
@@ -843,9 +823,55 @@ function finishFast(gen, intensity){
         src = 2; L = Float32Array.from(eqOrigL || eqL); R = Float32Array.from(eqOrigR || eqR);
         lufsEq = lastMetrics.lufs;
       }
-      console.warn("MixFixer: fix render was silent/non-finite - fell back to level", src);
+      console.warn("MixFixer: fix render was silent/non-finite - fell back to level", src,
+        "| lufsEq:", lufsEq, "| origLoud:", origLoud);
     }
     const g = lufsEq > -55 ? Math.max(-12, Math.min(6, -14 - lufsEq)) : 0;
+    // tone trims (user-controlled) are applied AFTER the loudness normalization
+    // so they do exactly what the label says; a peak-safety pass follows
+    const trim = [];
+    if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 90, 0.707, st.bass]);
+    if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
+
+    function trimStage(){
+      if(gen !== renderGen) return endFast();
+      let ti = 0;
+      (function nextTrim(){
+        if(gen !== renderGen) return endFast();
+        if(ti >= trim.length) return peakStage();
+        const [kind,a,b,c] = trim[ti];
+        const fl = makeBiquad(kind==="lshelf" ? "lowshelf" : "highshelf", a, b, c, sr);
+        const b0=fl.b0,b1=fl.b1,b2=fl.b2,a1=fl.a1,a2=fl.a2;
+        let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
+        chunkedRun(n, (i0,i1)=>{
+          for(let i=i0;i<i1;i++){
+            const x=L[i], y=b0*x+b1*lx1+b2*lx2-a1*ly1-a2*ly2;
+            lx2=lx1; lx1=x; ly2=ly1; ly1=y; L[i]=y;
+            const u=R[i], v=b0*u+b1*rx1+b2*rx2-a1*ry1-a2*ry2;
+            rx2=rx1; rx1=u; ry2=ry1; ry1=v; R[i]=v;
+          }
+        }, ()=>{ ti++; setTimeout(nextTrim, 0); }, ()=>gen===renderGen);
+      })();
+    }
+
+    function peakStage(){
+      if(gen !== renderGen) return endFast();
+      let peak = 0;
+      chunkedRun(n, (i0,i1)=>{
+        for(let i=i0;i<i1;i++){ const a=Math.abs(L[i]), b=Math.abs(R[i]); if(a>peak) peak=a; if(b>peak) peak=b; }
+      }, ()=>{
+        if(gen !== renderGen) return endFast();
+        applyFinal(peak > 0.98 ? 0.98/peak : 1);
+      }, ()=>gen===renderGen);
+    }
+
+    function applyFinal(dg){
+      if(dg < 1){
+        chunkedRun(n, (i0,i1)=>{ for(let i=i0;i<i1;i++){ L[i]*=dg; R[i]*=dg; } },
+          ()=>{ if(gen !== renderGen) return endFast(); afterGain(); }, ()=>gen===renderGen);
+      } else afterGain();
+    }
+
     const afterGain = () => {
   const lufsF = lufsEq + g;
   const buf = audioCtx.createBuffer(2, L.length, sr);
@@ -864,7 +890,7 @@ function finishFast(gen, intensity){
     `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) · ` +
     `${eqBands} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength · ` +
     `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward −14 LUFS" : "no loudness trim needed"}` +
-    (trims.length ? " · your trim: "+trims.join(", ") : "") +
+    (trims.length ? " · your trim (applied after loudness normalization): "+trims.join(", ") : "") +
     (src===2 ? " · <b>fix render failed</b> - original level used" : src===1 ? " · blend fallback" : "") + ".";
   endFast();
   selectAB(1);
@@ -881,8 +907,8 @@ function finishFast(gen, intensity){
     if(Math.abs(g) > 0.05){
       const gg = Math.pow(10, g/20);
       chunkedRun(n, (i0,i1)=>{ for(let i=i0;i<i1;i++){ L[i]=softLimit(L[i]*gg); R[i]=softLimit(R[i]*gg); } },
-        ()=>{ if(gen !== renderGen) return endFast(); afterGain(); }, ()=>gen===renderGen);
-    } else afterGain();
+        ()=>{ if(gen !== renderGen) return endFast(); trimStage(); }, ()=>gen===renderGen);
+    } else trimStage();
   }
 }
 
