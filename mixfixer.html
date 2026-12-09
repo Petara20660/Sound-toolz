@@ -171,10 +171,10 @@
           <input type="range" id="fixStrength2" min="0" max="100" value="100"><b id="strengthVal2">100%</b>
         </label>
         <label class="slabel">Bass trim
-          <input type="range" id="bassTrim" min="-40" max="40" value="0"><b id="bassVal">0.0 dB</b>
+          <input type="range" id="bassTrim" min="-60" max="60" value="0"><b id="bassVal">0.0 dB</b>
         </label>
         <label class="slabel">Treble trim
-          <input type="range" id="trebleTrim" min="-40" max="40" value="0"><b id="trebleVal">0.0 dB</b>
+          <input type="range" id="trebleTrim" min="-60" max="60" value="0"><b id="trebleVal">0.0 dB</b>
         </label>
         <span class="fixhint">Trims and strength work after fixing too — trims and strength all update almost instantly.</span>
       </div>
@@ -183,7 +183,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: strength-morph (2026-12-09e)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-lift (2026-12-09f)</span>
   </div>
 </div>
 
@@ -360,7 +360,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: strength-morph (2026-12-09e)");
+console.info("MixFixer build: trim-lift (2026-12-09f)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -826,7 +826,7 @@ function finishFast(gen, intensity){
     // tone trims (user-controlled) are applied AFTER the loudness normalization
     // so they do exactly what the label says; a peak-safety pass follows
     const trim = [];
-    if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 90, 0.707, st.bass]);
+    if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 100, 0.707, st.bass]);
     if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
 
     function trimStage(){
@@ -857,13 +857,15 @@ function finishFast(gen, intensity){
         for(let i=i0;i<i1;i++){ const a=Math.abs(L[i]), b=Math.abs(R[i]); if(a>peak) peak=a; if(b>peak) peak=b; }
       }, ()=>{
         if(gen !== renderGen) return endFast();
-        applyFinal(peak > 0.98 ? 0.98/peak : 1);
+        applyFinal(peak > 0.98 ? 0 : 1);
       }, ()=>gen===renderGen, endFast);
     }
 
     function applyFinal(dg){
       if(dg < 1){
-        chunkedRun(n, (i0,i1)=>{ for(let i=i0;i<i1;i++){ L[i]*=dg; R[i]*=dg; } },
+        // soft-limit only the samples that actually peak, so a trim boost keeps
+        // its emphasis instead of being cancelled by a uniform scale-down
+        chunkedRun(n, (i0,i1)=>{ for(let i=i0;i<i1;i++){ L[i]=softLimit(L[i]); R[i]=softLimit(R[i]); } },
           ()=>{ if(gen !== renderGen) return endFast(); afterGain(); }, ()=>gen===renderGen, endFast);
       } else afterGain();
     }
