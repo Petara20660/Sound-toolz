@@ -1,6 +1,6 @@
 # CLAUDE.md — How to work on this project
 
-Two standalone single-file web tools. No build step, no dependencies, no server.
+Three standalone single-file web tools. No build step, no dependencies, no server.
 
 ## Files
 
@@ -8,6 +8,7 @@ Two standalone single-file web tools. No build step, no dependencies, no server.
 |---|---|
 | `mixfixer.html` | Mix diagnosis: spectral analysis vs. genre reference, loudness/dynamics metrics (incl. `subDb` sub-<40 Hz share), windowed stereo-correlation chart (`drawCorrChart`), plain-English findings that adapt to the **Release target** select (`vtarget`: any / streaming / club / vinyl) |
 | `genre-snapshot.html` | Renders a mix through 3 mastering styles (A/B/C) with synced A/B playback and WAV export |
+| `ref-match.html` | **Ref Match**: drop your mix + any reference track → measures the tonal difference (10-band shapes for both, LUFS, `loudGainDb` = clamp(refLufs − mixLufs, −12, +6)), plain-English findings, then **Build Match** renders a single-pass corrective EQ (per-band delta = ref − mix, ×0.8, capped ±6 dB, HF softened; `buildMatchSteps` → `renderMatch` per-step setTimeout chain, cached in matchL/matchR with originals in matchOrigL/matchOrigR) and A/B playback with waveform seek |
 | `README.md` | Embedding instructions and roadmap |
 
 ## Internal structure of each HTML file (in order)
@@ -18,6 +19,7 @@ Two standalone single-file web tools. No build step, no dependencies, no server.
 4. `<script>` part 2 — data + UI logic:
    - `mixfixer.html`: `BANDS`, `REFERENCE_CURVES` (genre reference data), analysis pipeline, `buildFindings` (the plain-English report; band deviations merged into at most two cards, severity-sorted bad→warn→ok; reads the `vtarget` select and always adds exactly one target verdict card — streaming/club/vinyl confirm when a check passes, warn when it does not; the too-hot / getting-lost band cards carry preset trim buttons (sub/low-bass → bass shelf, highs/air → treble shelf, sized at 60% of the worst deviation clamped to 1.5…6 dB via `trimAct`; a click sets the trim slider, applies it instantly when a fix exists, or prompts to Apply Auto-Fix first)), `drawChart`, `drawCorrChart`, `buildFixSteps` (optional intensity arg; HF bands scaled softer), `renderFixVersion` (renders the full-strength 2-pass chain ONCE, time-sliced via `chunkedRun` so no slice blocks the main thread more than ~40 ms, and caches it in eqL/eqR with the original channels in eqOrigL/eqOrigR; any Fix strength is a per-sample blend of the two in `finishFast` — itself fully chunked, so strength and trim sliders never re-render the EQ chain and never freeze the page; strength scales the loudness correction linearly (`g = intensity × eqGainFull`, cached at full render), so **0% = exactly the untouched original and 100% = the −14 LUFS target**, with no per-update loudness measurement (the fixstat LUFS below 100% is an energy-domain estimate; dead chains clear their busy flags via `kill` callbacks in `chunkedRun`/`measureLoudnessAsync`); updates are coalesced with `fastBusy`/`pendingFast`/`pumpFast`, and the strength slider exists only in the post-fix A/B panel), `buildWaveform` + `updateSeekUI` (A/B waveform timeline in the seek bar with pointer drag-seek that keeps playback running)
    - `genre-snapshot.html`: `PROFILES` (processing chains as data) + `GENRE_TILTS` (per-genre EQ tilts as data, prepended to every profile), render pipeline, player logic
+   - `ref-match.html`: `analyzeAll` (`computeBandShape` on both tracks + `measureLoudness` both), `buildFindings` (band-RMS difference + top band deltas >2 dB + loudness hint), `buildMatchSteps` (band 0 → lshelf 45 Hz, band 9 → hshelf 11 kHz, else peaking Q 1.2; i≥8 ×0.7, i=7 ×0.85), `renderMatchVersion`/`finishFast` (same coalescing flags `fastBusy`/`pendingFast`/`pumpFast` and generation counter `renderGen` as mixfixer; **Match strength is a per-sample blend — 0% = sample-exact original, 100% = full match**; 'Also match loudness' checkbox applies the fixed `loudGainDb`; trims bass 100 Hz / treble 8 kHz shelves with soft-limit-only-peaks safety, identical to mixfixer), `drawChart` (solid green = mix, dashed = reference, yellow = matched)
 
 ## Rules
 
