@@ -1,0 +1,50 @@
+# CLAUDE.md — How to work on this project
+
+Two standalone single-file web tools. No build step, no dependencies, no server.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `mix-doctor.html` | Mix diagnosis: spectral analysis vs. genre reference, loudness/dynamics/stereo metrics, plain-English findings |
+| `genre-snapshot.html` | Renders a mix through 3 mastering styles (A/B/C) with synced A/B playback and WAV export |
+| `README.md` | Embedding instructions and roadmap |
+
+## Internal structure of each HTML file (in order)
+
+1. `<style>` — the entire look: colors as CSS variables in `:root` (`--bg`, `--accent`, `--warn`, `--bad`...), layout, components. **UI changes go here (and in the HTML body).**
+2. HTML body — drop zone, controls, results containers.
+3. `<script>` part 1 — **Portable DSP module** (`makeBiquad`, `fft`, `compress`, `softClip`, `bassMono`, `measureLoudness`). Do not restructure this when doing UI work; it is meant to port 1:1 to C++/JUCE later.
+4. `<script>` part 2 — data + UI logic:
+   - `mix-doctor.html`: `BANDS`, `REFERENCE_CURVES` (genre reference data), analysis pipeline, `buildFindings` (the plain-English report text + thresholds), `drawChart`
+   - `genre-snapshot.html`: `PROFILES` (processing chains as data), render pipeline, player logic
+
+## Rules
+
+- **One change at a time.** Small, verifiable edits beat rewrites.
+- **Never touch the DSP module when doing UI/styling changes.** Keep edits scoped to `<style>`, the HTML body, or the clearly-named data objects.
+- **Data, not code:** new mastering styles = a new entry in `PROFILES`; genre curves = entries in `REFERENCE_CURVES`. Steps are data tuples, e.g. `["lshelf", 90, 0.707, 1.0]` = low shelf 90 Hz, Q 0.707, +1 dB. Available step kinds: `hp`, `lshelf`, `hshelf`, `peak`, `bassmono`, `comp`, `clip`, `gain` (mix-doctor has its own smaller set).
+- Keep the "audio never leaves your browser" promise: no network calls, no CDNs, no external fonts or analytics. Single file must stay self-contained.
+- Do not add frameworks, bundlers, or TypeScript. Vanilla JS only, ES2019-compatible syntax.
+- Keep UI text in English (product language).
+
+## Verifying changes
+
+Extract the JS and syntax-check (no browser needed):
+
+```bash
+python3 - <<'EOF'
+import re
+html = open("mix-doctor.html").read()          # or genre-snapshot.html
+open("/tmp/check.js","w").write("\n".join(re.findall(r"<script>(.*?)</script>", html, re.S)))
+EOF
+node --check /tmp/check.js && echo OK
+```
+
+Manual test: open the file directly in a browser (double-click, file:// works), drop any stereo WAV/MP3, and confirm: analysis completes, chart draws, findings appear (mix-doctor) / three snapshots render and A/B switching keeps position (genre-snapshot).
+
+## Known MVP limitations (do not "fix" silently)
+
+- LUFS and peak are approximations, not certified metering.
+- The limiter is a safety soft-clip, not true-peak limiting.
+- Reference comparison is heuristic guidance, not a mastering verdict.
