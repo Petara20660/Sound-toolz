@@ -982,7 +982,6 @@ function scheduleStrength(){
     else status.textContent = "Apply Auto-Fix first \u2014 after that the strength slider updates the fixed audio instantly.";
   }, 350);
 }
-$("fixStrength").addEventListener("input", ()=>{ syncStrength($("fixStrength").value); scheduleStrength(); });
 $("fixStrength2").addEventListener("input", ()=>{ syncStrength($("fixStrength2").value); scheduleStrength(); });
 function fastUpdate(){
   if(fullRenderBusy){ pendingFast = true; return; }
