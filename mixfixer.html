@@ -680,9 +680,23 @@ function finishFast(gen, intensity){
   if(trim.length){ const [tL,tR] = renderFix(trim, L, R, sr); L = tL; R = tR; }
   // loudness trim toward −14 LUFS; a linear gain shifts LUFS exactly by g dB,
   // so one measurement + exact offset is enough (limiter only touches peaks)
-  const lufsEq = measureLoudness(L, R, sr);
-  // a healthy master never measures near the -70 floor: if it does, the render
-  // failed - do not amplify +6 dB of silence on top of it
+  let lufsEq = measureLoudness(L, R, sr);
+  const origLoud = lastMetrics.lufs;
+  // safety net: the render must carry signal. If the blend comes out silent or
+  // non-finite (engine glitch / corrupt data that slipped through), fall back
+  // to the plain full-strength render, then to the original level - the user
+  // must always hear audio from the Fixed button.
+  const badAudio = a => { for(let i=0;i<a.length;i+=8191) if(!isFinite(a[i])) return true; return false; };
+  let src = 0; // 0 = blend, 1 = full-strength render, 2 = original level
+  if(badAudio(L) || badAudio(R) || (lufsEq <= -55 && origLoud > -40)){
+    src = 1; L = Float32Array.from(eqL); R = Float32Array.from(eqR);
+    lufsEq = measureLoudness(L, R, sr);
+    if(badAudio(L) || badAudio(R) || (lufsEq <= -55 && origLoud > -40)){
+      src = 2; L = Float32Array.from(eqOrigL || eqL); R = Float32Array.from(eqOrigR || eqR);
+      lufsEq = measureLoudness(L, R, sr);
+    }
+    console.warn("MixFixer: fix render was silent/non-finite - fell back to level", src);
+  }
   const g = lufsEq > -55 ? Math.max(-12, Math.min(6, -14 - lufsEq)) : 0;
   if(Math.abs(g) > 0.05){ const gg = Math.pow(10, g/20);
     for(let i=0;i<L.length;i++){ L[i]=softLimit(L[i]*gg); R[i]=softLimit(R[i]*gg); } }
@@ -703,7 +717,8 @@ function finishFast(gen, intensity){
     `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) · ` +
     `${eqBands} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength · ` +
     `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward −14 LUFS" : "no loudness trim needed"}` +
-    (trims.length ? " · your trim: "+trims.join(", ") : "") + ".";
+    (trims.length ? " · your trim: "+trims.join(", ") : "") +
+    (src===2 ? " · <b>fix render failed</b> - original level used" : src===1 ? " · blend fallback" : "") + ".";
   selectAB(1);
   // refresh the before/after spectrum overlay in the background
   setTimeout(()=>{
@@ -746,7 +761,8 @@ function selectAB(i){
 function play(){
   const b = bufferFor(activeAB); if(!b) return;
   if(audioCtx.state==="suspended") audioCtx.resume();
-  stop(); offset = clampOffset(offset);
+  stop(); if(!isFinite(offset)) offset = 0;
+  offset = clampOffset(offset);
   srcNode = audioCtx.createBufferSource();
   srcNode.buffer = b; srcNode.connect(audioCtx.destination);
   srcNode.start(0, offset);
