@@ -538,6 +538,19 @@ function softLimit(x){
   return s * (0.9 + 0.1*Math.tanh((a-0.9)/0.1));
 }
 
+/* A single non-finite sample (corrupt frame / float-WAV export decoded to NaN)
+   would poison the whole IIR recursion after it and render the fix silent,
+   while the original still plays (Web Audio renders stray NaN as silence).
+   Replace non-finite samples with 0 before any filtering. */
+function finiteOrZero(a){
+  for(let i=0;i<a.length;i++) if(!isFinite(a[i])){
+    const out = Float32Array.from(a);
+    for(let j=i;j<out.length;j++) if(!isFinite(out[j])) out[j]=0;
+    return out;
+  }
+  return a;
+}
+
 let lastBuffer=null, FIX=null;
 
 function resetFix(){
@@ -617,8 +630,8 @@ function renderFixVersion(){
   if(!lastMetrics || !lastBuffer){ return; }
   const gen = ++renderGen;
   const sr = lastBuffer.sampleRate,
-        chL = lastBuffer.getChannelData(0),
-        chR = lastBuffer.numberOfChannels>1 ? lastBuffer.getChannelData(1) : chL;
+        chL = finiteOrZero(lastBuffer.getChannelData(0)),
+        chR = lastBuffer.numberOfChannels>1 ? finiteOrZero(lastBuffer.getChannelData(1)) : chL;
   meterWrap.style.display="block";
   $("fixspin").classList.add("on");
   status.textContent = "Rendering fixed version ...";
@@ -668,7 +681,9 @@ function finishFast(gen, intensity){
   // loudness trim toward −14 LUFS; a linear gain shifts LUFS exactly by g dB,
   // so one measurement + exact offset is enough (limiter only touches peaks)
   const lufsEq = measureLoudness(L, R, sr);
-  const g = Math.max(-12, Math.min(6, -14 - lufsEq));
+  // a healthy master never measures near the -70 floor: if it does, the render
+  // failed - do not amplify +6 dB of silence on top of it
+  const g = lufsEq > -55 ? Math.max(-12, Math.min(6, -14 - lufsEq)) : 0;
   if(Math.abs(g) > 0.05){ const gg = Math.pow(10, g/20);
     for(let i=0;i<L.length;i++){ L[i]=softLimit(L[i]*gg); R[i]=softLimit(R[i]*gg); } }
   const lufsF = lufsEq + g;
@@ -735,7 +750,7 @@ function play(){
   srcNode = audioCtx.createBufferSource();
   srcNode.buffer = b; srcNode.connect(audioCtx.destination);
   srcNode.start(0, offset);
-  startedAt = audioCtx.currentTime; playing = true;
+  startedAt = audioCtx.currentTime - offset; playing = true;
   $("play").innerHTML="&#9646;&#9646; Pause";
   requestAnimationFrame(tick);
 }
@@ -770,7 +785,7 @@ function updateSeekUI(t){
 function tick(){
   if(!playing) return;
   const t = clampOffset(audioCtx.currentTime - startedAt);
-  updateSeekUI(t);
+  offset = t; updateSeekUI(t);
   if(t >= DUR()-0.06){ stop(); offset=0; updateSeekUI(0); return; }
   requestAnimationFrame(tick);
 }
