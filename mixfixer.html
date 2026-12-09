@@ -95,11 +95,30 @@
   <div class="row">
     <label for="genre">Reference genre:</label>
     <select id="genre">
-      <option value="pop">Pop</option>
-      <option value="rock">Rock</option>
-      <option value="edm">EDM / Dance</option>
-      <option value="hiphop">Hip-Hop / Trap</option>
-      <option value="acoustic">Acoustic / Jazz</option>
+      <optgroup label="Pop / Rock">
+        <option value="pop">Pop</option>
+        <option value="rock">Rock &amp; Indie</option>
+        <option value="metal">Metal / Hard Rock</option>
+      </optgroup>
+      <optgroup label="Electronic / Dance">
+        <option value="edm">EDM / Dance</option>
+        <option value="techno">Techno (125–140 BPM)</option>
+        <option value="deephouse">Deep &amp; Progressive House</option>
+        <option value="dnb">Drum &amp; Bass / Dubstep</option>
+      </optgroup>
+      <optgroup label="Urban / Groove">
+        <option value="hiphop">Hip-Hop / Trap</option>
+        <option value="rnb">R&amp;B / Soul</option>
+        <option value="afrobeat">Afrobeat / Afrobeats</option>
+        <option value="latin">Latin / Reggaeton</option>
+        <option value="disco">Disco &amp; Funk</option>
+      </optgroup>
+      <optgroup label="Organic / Other">
+        <option value="acoustic">Acoustic / Jazz</option>
+        <option value="folk">Country / Folk</option>
+        <option value="classical">Classical / Cinematic</option>
+        <option value="lofi">Lo-fi / Chillhop</option>
+      </optgroup>
     </select>
     <span class="status" id="status"></span>
   </div>
@@ -211,8 +230,24 @@ const REFERENCE_CURVES = { // relative octave-band level, dB, 0 = band average
   rock:     { "31":-2, "62":0, "125":2, "250":1.5, "500":0.5, "1000":0, "2000":-0.5, "4000":-1, "8000":-4, "16000":-9 },
   edm:      { "31":1,  "62":3, "125":3, "250":1, "500":-0.5, "1000":-1, "2000":-1.5, "4000":-2, "8000":-3.5, "16000":-7 },
   hiphop:   { "31":2,  "62":4, "125":3, "250":1.5, "500":0, "1000":-0.5, "2000":-1.5, "4000":-2.5, "8000":-5, "16000":-10 },
-  acoustic: { "31":-6, "62":-3,"125":1, "250":1.5, "500":1, "1000":0.5, "2000":0, "4000":-1.5, "8000":-5, "16000":-11 }
+  acoustic: { "31":-6, "62":-3,"125":1, "250":1.5, "500":1, "1000":0.5, "2000":0, "4000":-1.5, "8000":-5, "16000":-11 },
+  metal:    { "31":-1, "62":1.5,"125":2.5,"250":0.5, "500":-1, "1000":-1.5, "2000":-0.5, "4000":0, "8000":-2.5, "16000":-7 },
+  techno:   { "31":2,  "62":3.5,"125":2.5,"250":0, "500":-1.5, "1000":-2, "2000":-1.5, "4000":-1, "8000":-3, "16000":-7 },
+  deephouse:{ "31":1,  "62":3, "125":2.5,"250":1, "500":-0.5, "1000":-1, "2000":-1.5, "4000":-2, "8000":-4, "16000":-8 },
+  dnb:      { "31":2,  "62":4, "125":2, "250":-1, "500":-1.5, "1000":-1, "2000":0, "4000":0.5, "8000":-2, "16000":-6 },
+  rnb:      { "31":0,  "62":2.5,"125":2, "250":1, "500":0, "1000":-0.5, "2000":-1, "4000":-2, "8000":-4.5, "16000":-9 },
+  afrobeat: { "31":-3, "62":0, "125":3, "250":2, "500":0, "1000":-0.5, "2000":-1, "4000":-1.5, "8000":-4.5, "16000":-9 },
+  latin:    { "31":-2, "62":1, "125":3, "250":1.5, "500":-0.5, "1000":-0.5, "2000":-1, "4000":-1.5, "8000":-4, "16000":-8 },
+  disco:    { "31":-4, "62":-1,"125":2, "250":2, "500":0.5, "1000":0, "2000":-0.5, "4000":-1, "8000":-3.5, "16000":-7.5 },
+  folk:     { "31":-6, "62":-3,"125":0.5,"250":1.5, "500":1.5, "1000":0.5, "2000":0, "4000":-1, "8000":-4.5, "16000":-10 },
+  classical:{ "31":-7, "62":-4,"125":0.5,"250":1.5, "500":1.5, "1000":0.5, "2000":-0.5, "4000":-2, "8000":-6, "16000":-12 },
+  lofi:     { "31":-2, "62":1, "125":2, "250":1.5, "500":0.5, "1000":0, "2000":-1, "4000":-3, "8000":-7, "16000":-13 }
 };
+const GENRE_NAMES = { pop:"Pop", rock:"Rock & Indie", metal:"Metal / Hard Rock", edm:"EDM / Dance",
+  techno:"Techno", deephouse:"Deep & Progressive House", dnb:"Drum & Bass / Dubstep",
+  hiphop:"Hip-Hop / Trap", rnb:"R&B / Soul", afrobeat:"Afrobeat", latin:"Latin / Reggaeton",
+  disco:"Disco & Funk", acoustic:"Acoustic / Jazz", folk:"Country / Folk",
+  classical:"Classical / Cinematic", lofi:"Lo-fi / Chillhop" };
 
 /* Safety WAV export (16-bit stereo PCM) */
 function encodeWav(L, R, sr){
@@ -548,11 +583,12 @@ function buildFindings(m){
     250:"low-mids (180–355 Hz)",500:"mids (355–710 Hz)",1000:"upper-mids (0.7–1.4 kHz)",
     2000:"presence (1.4–2.8 kHz)",4000:"highs (2.8–5.6 kHz)",8000:"air, low (5.6–11 kHz)",16000:"air, high (11–22 kHz)"})[i];
 
+  const gname = GENRE_NAMES[genre] || genre;
   BANDS.forEach((f,i)=>{
     const d=dev[i];
-    if(d>3.5) F.push(["bad", `${name(i)} is +${d.toFixed(1)} dB hotter than the ${genre} reference — it will crowd the mix and can pump compressors. Consider cutting 2–4 dB there or re-balancing the parts feeding it.`]);
+    if(d>3.5) F.push(["bad", `${name(i)} is +${d.toFixed(1)} dB hotter than the ${gname} reference — it will crowd the mix and can pump compressors. Consider cutting 2–4 dB there or re-balancing the parts feeding it.`]);
     else if(d>2) F.push(["warn", `${name(i)} is +${d.toFixed(1)} dB above reference — slightly heavy. A gentle 1–2 dB cut usually tightens things up.`]);
-    else if(d<-4) F.push(["bad", `${name(i)} is ${d.toFixed(1)} dB under the ${genre} reference — this region is getting lost and the mix may sound thin or dull in that range.`]);
+    else if(d<-4) F.push(["bad", `${name(i)} is ${d.toFixed(1)} dB under the ${gname} reference — this region is getting lost and the mix may sound thin or dull in that range.`]);
     else if(d<-2.5) F.push(["warn", `${name(i)} is ${d.toFixed(1)} dB under reference — slightly recessed.`]);
   });
 
