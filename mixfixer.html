@@ -57,8 +57,8 @@
   .pbtn:hover{border-color:var(--accent)}
   .abtn{background:var(--panel2);color:var(--text);border:2px solid var(--line);border-radius:10px;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer}
   .abtn.active{border-color:var(--accent);color:var(--accent)}
-  .seek{flex:1;min-width:160px;height:10px;background:var(--panel2);border-radius:5px;position:relative;cursor:pointer;overflow:hidden}
-  .seek i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);width:0}
+  .seek{flex:1;min-width:160px;height:36px;background:var(--panel2);border-radius:8px;position:relative;cursor:pointer;overflow:hidden;touch-action:none}
+  .seek canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   .time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:92px;text-align:right}
   .dlbtn{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:8px 14px;font-size:12px;cursor:pointer}
   .dlbtn:hover{color:var(--text);border-color:var(--accent)}
@@ -165,7 +165,7 @@
         <button class="abtn" id="abOrig">Original</button>
         <button class="abtn active" id="abFixed">Fixed</button>
         <button class="pbtn" id="play">&#9654; Play</button>
-        <div class="seek" id="seek"><i id="pos"></i></div>
+        <div class="seek" id="seek"><canvas id="waveform" width="1200" height="36"></canvas></div>
         <div class="time" id="time">0:00 / 0:00</div>
         <button class="dlbtn" id="dl">&#11015; Fixed WAV</button>
       </div>
@@ -179,7 +179,7 @@
         <label class="slabel">Treble trim
           <input type="range" id="trebleTrim" min="-40" max="40" value="0"><b id="trebleVal">0.0 dB</b>
         </label>
-        <span class="fixhint">Trims and strength work after fixing too — trims update almost instantly, strength re-renders the full fix.</span>
+        <span class="fixhint">Trims and strength work after fixing too — trims and strength all update almost instantly.</span>
       </div>
       <div class="fixstat" id="fixstat"></div>
     </div>
@@ -541,7 +541,7 @@ function softLimit(x){
 let lastBuffer=null, FIX=null;
 
 function resetFix(){
-  FIX=null; eqL=null; eqR=null; eqBands=0; renderGen++;
+  FIX=null; eqL=null; eqR=null; eqOrigL=null; eqOrigR=null; eqBands=0; renderGen++;
   clearTimeout(trimTimer); clearTimeout(strTimer);
   stop();
   $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
@@ -580,7 +580,16 @@ function renderFix(steps, chL, chR, sr, onProgress){
     if(kind==="peak")  { fl=makeBiquad("peaking",a,b,c,sr);  fr=makeBiquad("peaking",a,b,c,sr); }
     if(kind==="lshelf"){ fl=makeBiquad("lowshelf",a,b,c,sr); fr=makeBiquad("lowshelf",a,b,c,sr); }
     if(kind==="hshelf"){ fl=makeBiquad("highshelf",a,b,c,sr);fr=makeBiquad("highshelf",a,b,c,sr); }
-    if(fl){ for(let i=0;i<L.length;i++){ L[i]=fl.process(L[i]); R[i]=fr.process(R[i]); } }
+    if(fl){
+      const b0=fl.b0,b1=fl.b1,b2=fl.b2,a1=fl.a1,a2=fl.a2,
+            c0=fr.b0,c1=fr.b1,c2=fr.b2,d1=fr.a1,d2=fr.a2;
+      let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
+      for(let i=0;i<L.length;i++){ const x=L[i], y=b0*x+b1*lx1+b2*lx2-a1*ly1-a2*ly2;
+        lx2=lx1; lx1=x; ly2=ly1; ly1=y; L[i]=y;
+        const u=R[i], v=c0*u+c1*rx1+c2*rx2-d1*ry1-d2*ry2;
+        rx2=rx1; rx1=u; ry2=ry1; ry1=v; R[i]=v;
+      }
+    }
     if(kind==="gain"){ const g=Math.pow(10,a/20);
       for(let i=0;i<L.length;i++){ L[i]*=g; R[i]*=g; } }
     if(onProgress) onProgress((si+1)/steps.length);
@@ -588,10 +597,13 @@ function renderFix(steps, chL, chR, sr, onProgress){
   return [L,R];
 }
 
-/* The corrective EQ (2-pass) is rendered once per strength and cached in
-   eqL/eqR; trims re-render from that cache with only 2 filter passes, so
-   slider changes update the audio almost instantly. */
-let eqL=null, eqR=null, eqSr=0, eqBands=0, renderGen=0, trimTimer=null, strTimer=null;
+/* The full-strength corrective EQ (2-pass) is rendered once per track/genre
+   and cached in eqL/eqR (eqOrigL/eqOrigR hold the untouched original channels).
+   Any Fix strength is then a per-sample linear blend between the two, and
+   trims re-render from that cache with only 2 filter passes, so both strength
+   and trim sliders update the audio almost instantly without re-rendering
+   the whole EQ chain. */
+let eqL=null, eqR=null, eqOrigL=null, eqOrigR=null, eqSr=0, eqBands=0, renderGen=0, trimTimer=null, strTimer=null;
 
 function currentSettings(){
   return {
@@ -604,7 +616,6 @@ function currentSettings(){
 function renderFixVersion(){
   if(!lastMetrics || !lastBuffer){ return; }
   const gen = ++renderGen;
-  const { intensity } = currentSettings();
   const sr = lastBuffer.sampleRate,
         chL = lastBuffer.getChannelData(0),
         chR = lastBuffer.numberOfChannels>1 ? lastBuffer.getChannelData(1) : chL;
@@ -616,7 +627,7 @@ function renderFixVersion(){
     // two-pass correction: pass 2 fixes the residual left by filter interactions
     let curL = chL, curR = chR, shapeCur = lastMetrics.shape, totalSteps = 0;
     for(let iter=0; iter<2; iter++){
-      const st = buildFixSteps({ shape: shapeCur, lufs: 0 }, intensity);
+      const st = buildFixSteps({ shape: shapeCur, lufs: 0 });
       if(!st || !st.length) break;
       totalSteps += st.length;
       const [nL,nR] = renderFix(st, curL, curR, sr,
@@ -627,7 +638,8 @@ function renderFixVersion(){
     }
     if(gen !== renderGen) return;
     eqL = Float32Array.from(curL); eqR = Float32Array.from(curR); eqSr = sr; eqBands = totalSteps;
-    finishFast(gen, intensity);
+    eqOrigL = chL; eqOrigR = chR;
+    finishFast(gen);
   }, 30);
 }
 
@@ -636,7 +648,18 @@ function finishFast(gen, intensity){
   const sr = eqSr;
   const st = currentSettings();
   intensity = (intensity===undefined || intensity===null) ? st.intensity : intensity;
-  let L = Float32Array.from(eqL), R = Float32Array.from(eqR);
+  $("fixspin").classList.add("on");
+  let L, R;
+  if(intensity >= 0.995 || !eqOrigL){
+    L = Float32Array.from(eqL); R = Float32Array.from(eqR);
+  } else {
+    L = new Float32Array(eqL.length); R = new Float32Array(eqR.length);
+    const ik = 1 - intensity;
+    for(let i=0;i<L.length;i++){
+      L[i] = eqOrigL[i]*ik + eqL[i]*intensity;
+      R[i] = eqOrigR[i]*ik + eqR[i]*intensity;
+    }
+  }
   // tone trims (user-controlled) on top of the corrective EQ
   const trim = [];
   if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 90, 0.707, st.bass]);
@@ -686,7 +709,7 @@ function applyFix(){
 
 /* ================= A/B player ================= */
 
-let srcNode=null, activeAB=1, playing=false, offset=0, startedAt=0;
+let srcNode=null, activeAB=1, playing=false, offset=0, startedAt=0, waveOff=null;
 const DUR = ()=> lastBuffer ? lastBuffer.duration : 0;
 const clampOffset = o => Math.max(0, Math.min(DUR()-0.05, o));
 const fmt = s => Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
@@ -717,12 +740,38 @@ function play(){
   requestAnimationFrame(tick);
 }
 function pause(){ if(!playing) return; offset = clampOffset(audioCtx.currentTime - startedAt); stop(); }
+function buildWaveform(){
+  waveOff=null;
+  if(!lastBuffer || !lastBuffer.length) return;
+  const W=1200, H=36, mid=H/2,
+        chL=lastBuffer.getChannelData(0),
+        chR=lastBuffer.numberOfChannels>1 ? lastBuffer.getChannelData(1) : chL,
+        n=lastBuffer.length, per=n/W, stride=Math.max(1, Math.floor(per/60));
+  const off=document.createElement("canvas"); off.width=W; off.height=H;
+  const c=off.getContext("2d"); c.fillStyle="#4a586c";
+  for(let x=0;x<W;x++){
+    let peak=0; const s0=Math.floor(x*per), s1=Math.min(n, Math.floor((x+1)*per));
+    for(let i=s0;i<s1;i+=stride){ const v=Math.abs(chL[i])+Math.abs(chR[i]); if(v>peak) peak=v; }
+    const h=Math.min(1, peak*0.5)*(mid-2);
+    c.fillRect(x, mid-h, 1, Math.max(1, h*2));
+  }
+  waveOff=off;
+}
+function updateSeekUI(t){
+  $("time").textContent = fmt(t)+" / "+fmt(DUR());
+  const cv=$("waveform"); if(!cv) return;
+  const ctx=cv.getContext("2d"), W=cv.width, H=cv.height,
+        frac=DUR() ? Math.min(1, t/DUR()) : 0;
+  ctx.clearRect(0,0,W,H);
+  if(waveOff) ctx.drawImage(waveOff,0,0,W,H);
+  ctx.fillStyle="rgba(56,217,150,.28)"; ctx.fillRect(0,0,W*frac,H);
+  ctx.fillStyle="#38d996"; ctx.fillRect(Math.max(0,W*frac-1.5),0,3,H);
+}
 function tick(){
   if(!playing) return;
   const t = clampOffset(audioCtx.currentTime - startedAt);
-  $("pos").style.width = (100*t/DUR())+"%";
-  $("time").textContent = fmt(t)+" / "+fmt(DUR());
-  if(t >= DUR()-0.06){ stop(); offset=0; $("pos").style.width="0%"; $("time").textContent="0:00 / "+fmt(DUR()); return; }
+  updateSeekUI(t);
+  if(t >= DUR()-0.06){ stop(); offset=0; updateSeekUI(0); return; }
   requestAnimationFrame(tick);
 }
 
@@ -733,7 +782,10 @@ function syncStrength(v){
 }
 function scheduleStrength(){
   clearTimeout(strTimer);
-  strTimer=setTimeout(()=>{ if(lastMetrics && lastBuffer) renderFixVersion(); }, 350);
+  strTimer=setTimeout(()=>{
+    if(!lastMetrics || !lastBuffer) return;
+    if(eqL) finishFast(++renderGen); else renderFixVersion();
+  }, 350);
 }
 $("fixStrength").addEventListener("input", ()=>{ syncStrength($("fixStrength").value); scheduleStrength(); });
 $("fixStrength2").addEventListener("input", ()=>{ syncStrength($("fixStrength2").value); scheduleStrength(); });
@@ -748,12 +800,23 @@ $("trebleTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer
 $("play").addEventListener("click", ()=> playing ? pause() : play());
 $("abOrig").addEventListener("click", ()=>selectAB(0));
 $("abFixed").addEventListener("click", ()=>selectAB(1));
-$("seek").addEventListener("click", e=>{
-  const r = $("seek").getBoundingClientRect(), frac = (e.clientX-r.left)/r.width;
+let seeking=false;
+const seekFrac = e => {
+  const r = $("seek").getBoundingClientRect();
+  return Math.max(0, Math.min(1, (e.clientX-r.left)/r.width));
+};
+function seekTo(frac, commit){
   offset = clampOffset(frac*DUR());
-  if(playing) play();
-  else { $("pos").style.width=(100*frac)+"%"; $("time").textContent=fmt(offset)+" / "+fmt(DUR()); }
+  if(playing && commit) play();
+  else updateSeekUI(offset);
+}
+$("seek").addEventListener("pointerdown", e=>{
+  seeking=true; try{ $("seek").setPointerCapture(e.pointerId); }catch(err){}
+  seekTo(seekFrac(e), true);
 });
+$("seek").addEventListener("pointermove", e=>{ if(seeking) seekTo(seekFrac(e), false); });
+$("seek").addEventListener("pointerup", e=>{ if(!seeking) return; seeking=false; seekTo(seekFrac(e), true); });
+$("seek").addEventListener("pointercancel", ()=>{ seeking=false; });
 $("dl").addEventListener("click", ()=>{
   if(!FIX) return;
   const url = URL.createObjectURL(encodeWav(FIX.L, FIX.R, FIX.sr));
@@ -824,6 +887,7 @@ renderResults = function(m){
   lastShape=m.shape; lastMetrics=m;
   resetFix();
   _origRender(m);
+  buildWaveform(); updateSeekUI(0);
 };
 </script>
 </body>
