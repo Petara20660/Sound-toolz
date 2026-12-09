@@ -8,7 +8,7 @@ nothing is uploaded anywhere.
 
 | File | Tool | What it does |
 |---|---|---|
-| `mix-doctor.html` | **Mix Doctor** (diagnosis) | Analyzes a finished stereo mix and produces a plain-English report: spectral deviations vs. a genre reference curve (Pop / Rock / EDM / Hip-Hop / Acoustic), approximate integrated LUFS, peak, crest factor, short-term dynamics, stereo correlation and bass mono-compatibility. |
+| `mix-doctor.html` | **Mix Doctor** (diagnosis + auto-fix) | Analyzes a finished stereo mix and produces a plain-English report: spectral deviations vs. a genre reference curve (Pop / Rock / EDM / Hip-Hop / Acoustic), approximate integrated LUFS, peak, crest factor, short-term dynamics, stereo correlation and bass mono-compatibility. **Apply Auto-Fix** renders a corrected version (2-pass corrective EQ built from the findings + loudness trim toward −14 LUFS with a soft limiter), A/B-able against the original in sync, with a before/after spectrum overlay and WAV export. |
 | `genre-snapshot.html` | **Genre Snapshot** (A/B) | Renders the same mix through three instant mastering styles — **A Streaming Pop**, **B Club Loud**, **C Vinyl Safe** — and lets you A/B them while playing (position stays in sync when you switch). Each snapshot shows approximate LUFS and can be exported as WAV. |
 
 ## Embedding on your site
@@ -40,6 +40,7 @@ processing chains expressed as data. The intended upgrade path:
 ## Known limitations (MVP)
 
 - LUFS and peak values are approximations, not certified metering.
-- The "limiter" is a safety soft-clip, not true-peak limiting.
+- The limiter is a safety soft-clip, not true-peak limiting.
+- Auto-Fix corrects the measured octave-band deviations conservatively (90 % of each deviation, capped at ±6 dB per band, boost capped at +6 dB) — it is a starting point, not a mastering engineer.
 - Spectral reference comparison is heuristic — a guidance tool, not a mastering verdict.
 - Long files (>5 min / >100 MB) may be slow on low-memory devices.

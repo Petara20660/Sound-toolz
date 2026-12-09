@@ -39,6 +39,26 @@
   .finding.warn{border-left-color:var(--warn)} .finding.warn .tag{background:rgba(240,180,41,.15);color:var(--warn)}
   .finding.bad{border-left-color:var(--bad)} .finding.bad .tag{background:rgba(240,83,79,.15);color:var(--bad)}
   .footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.6}
+  .legend{display:flex;gap:18px;margin-top:10px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .legend .dot{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:6px;vertical-align:-1px}
+  .fixrow{display:flex;gap:14px;align-items:center;margin-top:18px;flex-wrap:wrap}
+  .fixbtn{background:var(--accent);color:#06281a;border:none;border-radius:10px;padding:12px 24px;font-size:14px;font-weight:700;cursor:pointer}
+  .fixbtn:hover{filter:brightness(1.1)}
+  .fixbtn:disabled{opacity:.5;cursor:default}
+  .fixhint{font-size:12px;color:var(--muted);max-width:520px;line-height:1.5}
+  .fixpanel{margin-top:16px;display:none}
+  .prow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .pbtn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer}
+  .pbtn:hover{border-color:var(--accent)}
+  .abtn{background:var(--panel2);color:var(--text);border:2px solid var(--line);border-radius:10px;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer}
+  .abtn.active{border-color:var(--accent);color:var(--accent)}
+  .seek{flex:1;min-width:160px;height:10px;background:var(--panel2);border-radius:5px;position:relative;cursor:pointer;overflow:hidden}
+  .seek i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);width:0}
+  .time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:92px;text-align:right}
+  .dlbtn{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:8px 14px;font-size:12px;cursor:pointer}
+  .dlbtn:hover{color:var(--text);border-color:var(--accent)}
+  .fixstat{font-size:13px;color:var(--muted);margin-top:12px;line-height:1.5}
+  .fixstat b{color:var(--accent)}
   @media(max-width:560px){.metrics{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -70,7 +90,27 @@
   <div class="card" id="results">
     <div class="metrics" id="metrics"></div>
     <canvas id="chart" width="1800" height="520" style="aspect-ratio:1800/520"></canvas>
+    <div class="legend">
+      <span><span class="dot" style="background:#5b6b80"></span>Genre reference</span>
+      <span><span class="dot" style="background:#38d996"></span>Your mix</span>
+      <span id="legendFixed" style="display:none"><span class="dot" style="background:#f0b429"></span>Auto-Fix result</span>
+    </div>
     <div class="findings" id="findings"></div>
+    <div class="fixrow" id="fixrow">
+      <button class="fixbtn" id="applyfix">&#128295; Apply Auto-Fix</button>
+      <span class="fixhint">Builds a corrective EQ + loudness trim from the findings above, renders a fixed version and lets you A/B it against the original instantly. Your original file is never modified.</span>
+    </div>
+    <div class="fixpanel" id="fixpanel">
+      <div class="prow">
+        <button class="abtn" id="abOrig">Original</button>
+        <button class="abtn active" id="abFixed">Fixed</button>
+        <button class="pbtn" id="play">&#9654; Play</button>
+        <div class="seek" id="seek"><i id="pos"></i></div>
+        <div class="time" id="time">0:00 / 0:00</div>
+        <button class="dlbtn" id="dl">&#11015; Fixed WAV</button>
+      </div>
+      <div class="fixstat" id="fixstat"></div>
+    </div>
   </div>
 
   <div class="footer">
@@ -82,12 +122,14 @@
 "use strict";
 /* ================= Portable DSP module (keep self-contained for later native port) ================= */
 
-function makeBiquad(type, freq, Q, gainDb){
-  const A = Math.pow(10, (gainDb||0)/40), w0 = 2*Math.PI*freq/48000,
+function makeBiquad(type, freq, Q, gainDb, sr){
+  const A = Math.pow(10, (gainDb||0)/40), w0 = 2*Math.PI*freq/(sr||48000),
         cw = Math.cos(w0), sw = Math.sin(w0), q = Q||0.707, alpha = sw/(2*q);
   let b0,b1,b2,a0,a1,a2;
   switch(type){
     case "highpass":  b0=(1+cw)/2; b1=-(1+cw); b2=(1+cw)/2; a0=1+alpha; a1=-2*cw; a2=1-alpha; break;
+    case "peaking":   { const sq=alpha*A;
+      b0=1+sq; b1=-2*cw; b2=1-sq; a0=1+sq/A; a1=-2*cw; a2=1-sq/A; break; }
     case "lowshelf":  { const sq=A*2*Math.sqrt(A)*alpha;
       b0=A*((A+1)-(A-1)*cw+sq); b1=2*A*((A-1)-(A+1)*cw); b2=A*((A+1)-(A-1)*cw-sq);
       a0=(A+1)+(A-1)*cw+sq; a1=-2*((A-1)+(A+1)*cw); a2=(A+1)+(A-1)*cw-sq; break; }
@@ -125,7 +167,7 @@ function hann(n){ const w=new Float64Array(n); for(let i=0;i<n;i++) w[i]=0.5-0.5
 /* Approximate integrated LUFS (ITU-R BS.1770-style K-weighting, mono/stereo sum) */
 function measureLoudness(L, R, sr){
   const n = L.length, kL = new Float64Array(n), kR = new Float64Array(n);
-  const stages = [ makeBiquad("highshelf",1681,0.707,3.999), makeBiquad("highpass",38,0.5,0) ];
+  const stages = [ makeBiquad("highshelf",1681,0.707,3.999,sr), makeBiquad("highpass",38,0.5,0,sr) ];
   for(const ch of [[L,kL],[R,kR]]){
     for(const s of stages){ for(let i=0;i<n;i++) ch[1][i]=s.process(ch[0][i]); for(const k in s){ if(k[0]!=='x'&&k[0]!=='y') continue; s[k]=0; } }
   }
@@ -154,6 +196,22 @@ const REFERENCE_CURVES = { // relative octave-band level, dB, 0 = band average
   acoustic: { "31":-6, "62":-3,"125":1, "250":1.5, "500":1, "1000":0.5, "2000":0, "4000":-1.5, "8000":-5, "16000":-11 }
 };
 
+/* Safety WAV export (16-bit stereo PCM) */
+function encodeWav(L, R, sr){
+  const n = L.length, bytes = 44 + n*4, buf = new ArrayBuffer(bytes), v = new DataView(buf);
+  const wstr = (o,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  wstr(0,"RIFF"); v.setUint32(4, bytes-8, true); wstr(8,"WAVE");
+  wstr(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,2,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*4,true); v.setUint16(32,4,true); v.setUint16(34,16,true);
+  wstr(36,"data"); v.setUint32(40,n*4,true);
+  let o=44;
+  for(let i=0;i<n;i++){
+    v.setInt16(o, Math.max(-32768,Math.min(32767, Math.round(L[i]*32767))), true); o+=2;
+    v.setInt16(o, Math.max(-32768,Math.min(32767, Math.round(R[i]*32767))), true); o+=2;
+  }
+  return new Blob([buf], {type:"audio/wav"});
+}
+
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
@@ -174,13 +232,8 @@ function load(file){
     .catch(()=>{ status.textContent = "Could not decode that file — try WAV, MP3, FLAC or M4A."; });
 }
 
-function analyze(buffer){
-  const sr = buffer.sampleRate, n = buffer.length, chL = buffer.getChannelData(0),
-        chR = buffer.numberOfChannels>1 ? buffer.getChannelData(1) : chL;
-  status.textContent = "Analyzing spectrum ...";
-  meterWrap.style.display="block"; meter.style.width="15%";
-
-  // --- spectrum: average of up to 24 windows across the track ---
+/* Average octave-band spectrum shape of a stereo signal (null if silent) */
+function computeBandShape(chL, chR, sr, n, onProgress){
   const N = 8192, win = hann(N), spec = new Float64Array(N/2);
   const skip = Math.floor(n*0.05), usable = n - 2*skip, count = Math.min(24, Math.max(1, Math.floor(usable/N)));
   let used=0;
@@ -193,9 +246,9 @@ function analyze(buffer){
     fft(re,im);
     for(let k=0;k<N/2;k++) spec[k]+= re[k]*re[k]+im[k]*im[k];
     used++;
-    meter.style.width = (15+45*(w+1)/count)+"%";
+    if(onProgress) onProgress((w+1)/count);
   }
-  if(!used){ status.textContent="The file seems to be silent."; meterWrap.style.display="none"; return; }
+  if(!used) return null;
   for(let k=0;k<N/2;k++) spec[k]/=used;
   const binHz = sr/N, bandDb = BANDS.map(f=>{
     const f1 = f/Math.pow(2,1/6), f2 = f*Math.pow(2,1/6);
@@ -210,7 +263,18 @@ function analyze(buffer){
   });
   // normalize shape: remove overall tilt offset so only distribution matters here
   const mean = bandDb.reduce((a,b)=>a+b,0)/bandDb.length;
-  const shape = bandDb.map(v=>v-mean);
+  return bandDb.map(v=>v-mean);
+}
+
+function analyze(buffer){
+  const sr = buffer.sampleRate, n = buffer.length, chL = buffer.getChannelData(0),
+        chR = buffer.numberOfChannels>1 ? buffer.getChannelData(1) : chL;
+  lastBuffer = buffer;
+  status.textContent = "Analyzing spectrum ...";
+  meterWrap.style.display="block"; meter.style.width="15%";
+
+  const shape = computeBandShape(chL, chR, sr, n, f=>{ meter.style.width=(15+45*f)+"%"; });
+  if(!shape){ status.textContent="The file seems to be silent."; meterWrap.style.display="none"; return; }
 
   status.textContent = "Measuring loudness and dynamics ..."; meter.style.width="70%";
   // give the UI a tick before the heavy loudness pass
@@ -267,10 +331,12 @@ function renderResults(m){
   buildFindings(m);
 }
 
-function drawChart(shape){
+function drawChart(shape, fixed){
   const cv=$("chart"), ctx=cv.getContext("2d"), W=cv.width, H=cv.height,
         genre=$("genre").value, ref=REFERENCE_CURVES[genre];
-  const pad={l:70,r:30,t:20,b:46}, allVals=[...shape, ...BANDS.map(b=>ref[b])];
+  const allVals=[...shape, ...BANDS.map(b=>ref[b])];
+  if(fixed) allVals.push(...fixed);
+  const pad={l:70,r:30,t:20,b:46};
   const lo=Math.floor(Math.min(...allVals))-2, hi=Math.ceil(Math.max(...allVals))+2;
   const X=i=>pad.l+(W-pad.l-pad.r)*i/(BANDS.length-1),
         Y=v=>pad.t+(H-pad.t-pad.b)*(1-(v-lo)/(hi-lo));
@@ -294,11 +360,172 @@ function drawChart(shape){
   ctx.strokeStyle=grad; ctx.lineWidth=5; ctx.beginPath();
   shape.forEach((v,i)=> i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v))); ctx.stroke();
   shape.forEach((v,i)=>{ ctx.beginPath(); ctx.fillStyle="#38d996"; ctx.arc(X(i),Y(v),6,0,7); ctx.fill(); });
+  if(fixed && fixed.length===shape.length){
+    ctx.strokeStyle="#f0b429"; ctx.lineWidth=4; ctx.beginPath();
+    fixed.forEach((v,i)=> i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v))); ctx.stroke();
+  }
 }
+
+/* ================= Auto-Fix: corrective EQ + loudness trim ================= */
+
+/* Soft limiter: linear below 0.9, tanh knee above, asymptote at 1.0 */
+function softLimit(x){
+  const a = Math.abs(x);
+  if(a <= 0.9) return x;
+  const s = x < 0 ? -1 : 1;
+  return s * (0.9 + 0.1*Math.tanh((a-0.9)/0.1));
+}
+
+let lastBuffer=null, FIX=null;
+
+function resetFix(){
+  FIX=null; stop();
+  $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
+  $("legendFixed").style.display="none";
+}
+
+function buildFixSteps(m){
+  const genre=$("genre").value, ref=REFERENCE_CURVES[genre];
+  const rmean = BANDS.reduce((a,b)=>a+ref[b],0)/BANDS.length;
+  const dev = m.shape.map((v,i)=>v-(ref[BANDS[i]]-rmean)); // zero-mean reference
+  const steps=[], cap=v=>Math.max(-6,Math.min(6,v));
+  // correct every band (small deviations too) so the corrections stay zero-sum:
+  // skipping small bands would shift the whole curve by the mean applied gain
+  dev.forEach((d,i)=>{
+    const g = cap(-d*0.9); // correct 90% of the deviation, capped at ±6 dB
+    if(i===0) steps.push(["lshelf",45,0.707,g]);
+    else if(i===BANDS.length-1) steps.push(["hshelf",11000,0.707,g]);
+    else steps.push(["peak",BANDS[i],1.2,g]);
+  });
+  return steps;
+}
+
+function renderFix(steps, chL, chR, sr, onProgress){
+  let L = Float32Array.from(chL), R = Float32Array.from(chR);
+  steps.forEach((st,si)=>{
+    const [kind,a,b,c]=st;
+    let fl,fr;
+    if(kind==="peak")  { fl=makeBiquad("peaking",a,b,c,sr);  fr=makeBiquad("peaking",a,b,c,sr); }
+    if(kind==="lshelf"){ fl=makeBiquad("lowshelf",a,b,c,sr); fr=makeBiquad("lowshelf",a,b,c,sr); }
+    if(kind==="hshelf"){ fl=makeBiquad("highshelf",a,b,c,sr);fr=makeBiquad("highshelf",a,b,c,sr); }
+    if(fl){ for(let i=0;i<L.length;i++){ L[i]=fl.process(L[i]); R[i]=fr.process(R[i]); } }
+    if(kind==="gain"){ const g=Math.pow(10,a/20);
+      for(let i=0;i<L.length;i++){ L[i]*=g; R[i]*=g; } }
+    if(onProgress) onProgress((si+1)/steps.length);
+  });
+  return [L,R];
+}
+
+function applyFix(){
+  if(!lastMetrics || !lastBuffer){ return; }
+  const steps = buildFixSteps(lastMetrics);
+  status.textContent = "Rendering fixed version ..."; $("applyfix").disabled = true;
+  const sr = lastBuffer.sampleRate,
+        chL = lastBuffer.getChannelData(0),
+        chR = lastBuffer.numberOfChannels>1 ? lastBuffer.getChannelData(1) : chL;
+  meterWrap.style.display="block";
+  setTimeout(()=>{
+    // two-pass correction: pass 2 fixes the residual left by filter interactions
+    let curL = chL, curR = chR, shapeCur = lastMetrics.shape, totalSteps = 0;
+    for(let iter=0; iter<2; iter++){
+      const st = buildFixSteps({ shape: shapeCur, lufs: 0 });
+      if(!st) break;
+      totalSteps += st.length;
+      const [nL,nR] = renderFix(st, curL, curR, sr,
+        f=>{ meter.style.width=(50*(iter+f)/2)+"%"; });
+      curL = nL; curR = nR;
+      shapeCur = computeBandShape(curL, curR, sr, curL.length,
+        f=>{ meter.style.width=(50+30*(iter+f)/2)+"%"; }) || shapeCur;
+    }
+    const L = Float32Array.from(curL), R = Float32Array.from(curR);
+    // loudness trim toward −14 LUFS, measured on the EQ'd signal
+    const lufsEq = measureLoudness(L, R, sr);
+    const g = Math.max(-12, Math.min(6, -14 - lufsEq));
+    if(Math.abs(g) > 0.05){ const gg = Math.pow(10, g/20);
+      for(let i=0;i<L.length;i++){ L[i]=softLimit(L[i]*gg); R[i]=softLimit(R[i]*gg); } }
+    const lufsF = measureLoudness(L, R, sr);
+    const shapeF = computeBandShape(L, R, sr, L.length, f=>{ meter.style.width=(80+20*f)+"%"; });
+    const buf = audioCtx.createBuffer(2, L.length, sr);
+    buf.getChannelData(0).set(L); buf.getChannelData(1).set(R);
+    FIX = { L, R, sr, buffer: buf, lufs: lufsF, shape: shapeF || lastMetrics.shape, gainDb: g, bands: totalSteps };
+    meterWrap.style.display="none"; meter.style.width="0";
+    status.textContent = "Fixed version ready — A/B it below (switching keeps the position).";
+    $("applyfix").disabled = false;
+    $("fixrow").style.display="none"; $("fixpanel").style.display="block";
+    $("legendFixed").style.display="inline";
+    drawChart(lastShape, FIX.shape);
+    $("fixstat").innerHTML =
+      `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) · ` +
+      `${steps.length}+ corrective EQ bands applied (2-pass) · ` +
+      `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward −14 LUFS" : "no loudness trim needed"}.`;
+    selectAB(1);
+  }, 30);
+}
+
+/* ================= A/B player ================= */
+
+let srcNode=null, activeAB=1, playing=false, offset=0, startedAt=0;
+const DUR = ()=> lastBuffer ? lastBuffer.duration : 0;
+const clampOffset = o => Math.max(0, Math.min(DUR()-0.05, o));
+const fmt = s => Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
+
+function stop(){
+  if(srcNode){ try{ srcNode.stop(); }catch(e){} srcNode.disconnect(); srcNode=null; }
+  playing=false; $("play").innerHTML="&#9654; Play";
+  if(audioCtx) offset = clampOffset(offset);
+}
+function bufferFor(i){ return i===0 ? lastBuffer : (FIX && FIX.buffer); }
+function selectAB(i){
+  if(i===1 && !FIX) return;
+  activeAB = i;
+  $("abOrig").classList.toggle("active", i===0);
+  $("abFixed").classList.toggle("active", i===1);
+  const was = playing; stop();
+  if(was) play();
+}
+function play(){
+  const b = bufferFor(activeAB); if(!b) return;
+  if(audioCtx.state==="suspended") audioCtx.resume();
+  stop(); offset = clampOffset(offset);
+  srcNode = audioCtx.createBufferSource();
+  srcNode.buffer = b; srcNode.connect(audioCtx.destination);
+  srcNode.start(0, offset);
+  startedAt = audioCtx.currentTime; playing = true;
+  $("play").innerHTML="&#9646;&#9646; Pause";
+  requestAnimationFrame(tick);
+}
+function pause(){ if(!playing) return; offset = clampOffset(audioCtx.currentTime - startedAt); stop(); }
+function tick(){
+  if(!playing) return;
+  const t = clampOffset(audioCtx.currentTime - startedAt);
+  $("pos").style.width = (100*t/DUR())+"%";
+  $("time").textContent = fmt(t)+" / "+fmt(DUR());
+  if(t >= DUR()-0.06){ stop(); offset=0; $("pos").style.width="0%"; $("time").textContent="0:00 / "+fmt(DUR()); return; }
+  requestAnimationFrame(tick);
+}
+
+$("applyfix").addEventListener("click", applyFix);
+$("play").addEventListener("click", ()=> playing ? pause() : play());
+$("abOrig").addEventListener("click", ()=>selectAB(0));
+$("abFixed").addEventListener("click", ()=>selectAB(1));
+$("seek").addEventListener("click", e=>{
+  const r = $("seek").getBoundingClientRect(), frac = (e.clientX-r.left)/r.width;
+  offset = clampOffset(frac*DUR());
+  if(playing) play();
+  else { $("pos").style.width=(100*frac)+"%"; $("time").textContent=fmt(offset)+" / "+fmt(DUR()); }
+});
+$("dl").addEventListener("click", ()=>{
+  if(!FIX) return;
+  const url = URL.createObjectURL(encodeWav(FIX.L, FIX.R, FIX.sr));
+  const a = document.createElement("a");
+  a.href=url; a.download="mix-doctor-fixed.wav"; a.click();
+  URL.revokeObjectURL(url);
+});
 
 function buildFindings(m){
   const genre=$("genre").value, ref=REFERENCE_CURVES[genre], F=[];
-  const dev = m.shape.map((v,i)=>v-ref[BANDS[i]]);
+  const rmean = BANDS.reduce((a,b)=>a+ref[b],0)/BANDS.length;
+  const dev = m.shape.map((v,i)=>v-(ref[BANDS[i]]-rmean)); // zero-mean reference
   const name = i=>({31:"sub (20–45 Hz)",62:"low bass (45–90 Hz)",125:"bass/low-mid (90–180 Hz)",
     250:"low-mids (180–355 Hz)",500:"mids (355–710 Hz)",1000:"upper-mids (0.7–1.4 kHz)",
     2000:"presence (1.4–2.8 kHz)",4000:"highs (2.8–5.6 kHz)",8000:"air, low (5.6–11 kHz)",16000:"air, high (11–22 kHz)"})[i];
@@ -331,16 +558,19 @@ function buildFindings(m){
 }
 
 $("genre").addEventListener("change", ()=>{
-  if(results.style.display==="block"){
-    const last=status.textContent;
-    status.textContent="Re-checking against new reference ...";
-    drawChart(lastShape); buildFindings(lastMetrics);
-    status.textContent=last;
-  }
+  if(results.style.display!=="block" || !lastMetrics) return;
+  status.textContent="Re-checking against new reference ...";
+  resetFix();
+  drawChart(lastShape); buildFindings(lastMetrics);
+  status.textContent="Reference changed — Apply Auto-Fix to rebuild the correction for this genre.";
 });
 let lastShape=null, lastMetrics=null;
 const _origRender = renderResults;
-renderResults = function(m){ lastShape=m.shape; lastMetrics=m; _origRender(m); };
+renderResults = function(m){
+  lastShape=m.shape; lastMetrics=m;
+  resetFix();
+  _origRender(m);
+};
 </script>
 </body>
 </html>
