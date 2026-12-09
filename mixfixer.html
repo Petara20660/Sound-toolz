@@ -132,6 +132,11 @@
       <span><span class="dot" style="background:#38d996"></span>Your mix</span>
       <span id="legendFixed" style="display:none"><span class="dot" style="background:#f0b429"></span>Auto-Fix result</span>
     </div>
+    <canvas id="corrChart" width="1800" height="300" style="aspect-ratio:1800/300"></canvas>
+    <div class="legend">
+      <span><span class="dot" style="background:#38d996"></span>Correlation over time</span>
+      <span>green zone = mono-safe &middot; amber = very wide &middot; red = mono/phase problems</span>
+    </div>
     <div class="findings" id="findings"></div>
     <div class="fixrow" id="fixrow">
       <button class="fixbtn" id="applyfix">&#128295; Apply Auto-Fix</button>
@@ -354,18 +359,29 @@ function finish(buffer, sr, n, chL, chR, shape){
   const stMean = st.reduce((a,b)=>a+b,0)/st.length;
   const stSpread = Math.sqrt(st.reduce((a,b)=>a+(b-stMean)*(b-stMean),0)/st.length);
 
-  // stereo correlation + bass mono check
-  let lr=0,ll=0,rr=0;
-  for(let i=0;i<n;i+=7){ lr+=chL[i]*chR[i]; ll+=chL[i]*chL[i]; rr+=chR[i]*chR[i]; }
-  const corr = lr/(Math.sqrt(ll*rr)+1e-12);
+  // stereo correlation over time (~2 s windows, 50% overlap) + bass mono check
+  const winC = Math.min(n, Math.max(Math.floor(2*sr), 1));
+  const hopC = Math.max(1, Math.floor(winC/2));
+  const corrSeries = [];
+  for(let s=0; s<n; s+=hopC){
+    const e = Math.min(n, s+winC);
+    let lr=0,ll=0,rr=0;
+    for(let i=s;i<e;i+=7){ lr+=chL[i]*chR[i]; ll+=chL[i]*chL[i]; rr+=chR[i]*chR[i]; }
+    corrSeries.push(lr/(Math.sqrt(ll*rr)+1e-12));
+    if(e>=n) break;
+  }
+  const corr = corrSeries.reduce((a,b)=>a+b,0)/corrSeries.length;
+  const corrMin = Math.min(...corrSeries), corrMax = Math.max(...corrSeries);
   const lowMono = new Float64Array(n), lowWide = new Float64Array(n);
   for(let i=0;i<n;i++){ const m=(chL[i]+chR[i])/2; lowMono[i]=m; lowWide[i]=Math.sqrt((chL[i]*chL[i]+chR[i]*chR[i])/2+1e-12); }
   let lm=0,lw=0; for(let i=0;i<n;i+=5){ lm+=lowMono[i]*lowMono[i]; lw+=lowWide[i]*lowWide[i]; }
   const bassMonoRatio = 10*Math.log10(lm/(lw+1e-12)+1e-12); // ~0 = bass survives mono
 
   meter.style.width="100%";
-  setTimeout(()=>renderResults({lufs,peakDb:20*Math.log10(peak+1e-12),crest,stSpread,corr,bassMonoRatio,shape}),60);
+  setTimeout(()=>renderResults({lufs,peakDb:20*Math.log10(peak+1e-12),crest,stSpread,corr,corrSeries,corrMin,corrMax,bassMonoRatio,shape}),60);
 }
+
+const corrColor = c => c < -0.1 ? "var(--bad)" : c < 0.2 ? "var(--warn)" : "var(--accent)";
 
 function renderResults(m){
   status.textContent = "Done."; meterWrap.style.display="none";
@@ -376,11 +392,14 @@ function renderResults(m){
     ["True-ish peak", m.peakDb.toFixed(1)+" dBFS"],
     ["Crest factor", m.crest.toFixed(1)+" dB"],
     ["Dynamics (ST spread)", m.stSpread.toFixed(1)+" dB"],
-    ["Stereo correlation", m.corr.toFixed(2)],
-    ["Bass in mono", (m.bassMonoRatio>-1?"+":"")+m.bassMonoRatio.toFixed(1)+" dB"]
-  ].map(([k,v])=>`<div class="metric"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+    ["Stereo correlation", m.corr.toFixed(2), corrColor(m.corr)],
+    ["Corr min → max", m.corrMin.toFixed(2)+" → "+m.corrMax.toFixed(2), corrColor(m.corrMin)],
+    ["Bass in mono", (m.bassMonoRatio>-1?"+":"")+m.bassMonoRatio.toFixed(1)+" dB",
+      m.bassMonoRatio < -3 ? "var(--bad)" : m.bassMonoRatio < -1.5 ? "var(--warn)" : "var(--accent)"]
+  ].map(([k,v,c])=>`<div class="metric"><div class="k">${k}</div><div class="v"${c?` style="color:${c}"`:""}>${v}</div></div>`).join("");
 
   drawChart(m.shape);
+  drawCorrChart(m.corrSeries);
   buildFindings(m);
 }
 
@@ -416,6 +435,33 @@ function drawChart(shape, fixed){
   if(fixed && fixed.length===shape.length){
     ctx.strokeStyle="#f0b429"; ctx.lineWidth=4; ctx.beginPath();
     fixed.forEach((v,i)=> i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v))); ctx.stroke();
+  }
+}
+
+function drawCorrChart(series){
+  const cv=$("corrChart"), ctx=cv.getContext("2d"), W=cv.width, H=cv.height;
+  const pad={l:70,r:30,t:14,b:30};
+  const Y=v=>pad.t+(H-pad.t-pad.b)*(1-(Math.max(-1,Math.min(1,v))+1)/2);
+  const X=i=>pad.l+(W-pad.l-pad.r)*(series.length<2?0.5:i/(series.length-1));
+  ctx.clearRect(0,0,W,H);
+  ctx.font="16px 'Segoe UI',sans-serif";
+  // zones: mono-safe / very wide / phase problems
+  ctx.fillStyle="rgba(56,217,150,.08)"; ctx.fillRect(pad.l,Y(1),W-pad.l-pad.r,Y(0)-Y(1));
+  ctx.fillStyle="rgba(240,180,41,.08)"; ctx.fillRect(pad.l,Y(0),W-pad.l-pad.r,Y(-0.3)-Y(0));
+  ctx.fillStyle="rgba(240,83,79,.10)";  ctx.fillRect(pad.l,Y(-0.5),W-pad.l-pad.r,Y(-1)-Y(-0.5));
+  ctx.strokeStyle="#222b38"; ctx.fillStyle="#8b97a8"; ctx.textAlign="right";
+  for(const v of [1,0.5,0,-0.5,-1]){
+    ctx.beginPath(); ctx.moveTo(pad.l,Y(v)); ctx.lineTo(W-pad.r,Y(v)); ctx.stroke();
+    ctx.fillText(v.toFixed(1), pad.l-14, Y(v)+5);
+  }
+  ctx.strokeStyle="#5b6b80"; ctx.setLineDash([6,5]); ctx.beginPath();
+  ctx.moveTo(pad.l,Y(0)); ctx.lineTo(W-pad.r,Y(0)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.strokeStyle="#38d996"; ctx.lineWidth=4; ctx.beginPath();
+  series.forEach((v,i)=> i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v))); ctx.stroke();
+  let mi=0; series.forEach((v,i)=>{ if(v<series[mi]) mi=i; });
+  if(series[mi] < 0.2){
+    ctx.beginPath(); ctx.fillStyle = series[mi] < -0.1 ? "#f0534f" : "#f0b429";
+    ctx.arc(X(mi),Y(series[mi]),7,0,7); ctx.fill();
   }
 }
 
@@ -601,7 +647,8 @@ function buildFindings(m){
   else if(m.crest<8) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB suggests heavy limiting/brick-walling. Dynamics (spread ${m.stSpread.toFixed(1)} dB) ${m.stSpread<3?"are very flat — the track may feel fatiguing and lifeless.":"are somewhat compressed."}`]);
   else if(m.crest>20) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB is very dynamic — check that the quiet parts survive on phone speakers and streaming.`]);
 
-  if(m.corr<0.2) F.push(["warn", `Stereo correlation ${m.corr.toFixed(2)} is low — the mix is very wide. Check mono playback (club PAs, phone speakers): parts may vanish.`]);
+  if(m.corrMin < -0.1) F.push(["bad", `Stereo correlation collapses to ${m.corrMin.toFixed(2)} at one or more points (worst spot is marked on the correlation chart) — those moments cancel in mono: club PAs, phone speakers and mono summation lose them. Check wide delays, doubles and chorus for a Haas/phase issue.`]);
+  else if(m.corrMin < 0.2) F.push(["warn", `Stereo correlation stays low (${m.corrMin.toFixed(2)} at the widest point) — the mix leans heavily on width and thins out on mono playback systems.`]);
   if(m.bassMonoRatio<-3) F.push(["bad", `Bass loses ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — bass elements are cancelling each other out (phase/panning issue). Mono-sum the bass below ~120 Hz.`]);
   else if(m.bassMonoRatio<-1.5) F.push(["warn", `Bass drops ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — mild cancellation below ~300 Hz.`]);
 

@@ -6,7 +6,7 @@ Two standalone single-file web tools. No build step, no dependencies, no server.
 
 | File | Purpose |
 |---|---|
-| `mixfixer.html` | Mix diagnosis: spectral analysis vs. genre reference, loudness/dynamics/stereo metrics, plain-English findings |
+| `mixfixer.html` | Mix diagnosis: spectral analysis vs. genre reference, loudness/dynamics metrics, windowed stereo-correlation chart (`drawCorrChart`), plain-English findings |
 | `genre-snapshot.html` | Renders a mix through 3 mastering styles (A/B/C) with synced A/B playback and WAV export |
 | `README.md` | Embedding instructions and roadmap |
 
