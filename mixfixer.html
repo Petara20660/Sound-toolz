@@ -159,13 +159,16 @@
         <button class="dlbtn" id="dl">&#11015; Fixed WAV</button>
       </div>
       <div class="prow trimrow">
+        <label class="slabel">Fix strength
+          <input type="range" id="fixStrength2" min="0" max="100" value="100"><b id="strengthVal2">100%</b>
+        </label>
         <label class="slabel">Bass trim
           <input type="range" id="bassTrim" min="-40" max="40" value="0"><b id="bassVal">0.0 dB</b>
         </label>
         <label class="slabel">Treble trim
           <input type="range" id="trebleTrim" min="-40" max="40" value="0"><b id="trebleVal">0.0 dB</b>
         </label>
-        <span class="fixhint">Tone trims apply on top of the fix — release a slider to re-render.</span>
+        <span class="fixhint">Trims and strength work after fixing too — trims update almost instantly, strength re-renders the full fix.</span>
       </div>
       <div class="fixstat" id="fixstat"></div>
     </div>
@@ -519,10 +522,13 @@ function softLimit(x){
 let lastBuffer=null, FIX=null;
 
 function resetFix(){
-  FIX=null; stop();
+  FIX=null; eqL=null; eqR=null; eqBands=0; renderGen++;
+  clearTimeout(trimTimer); clearTimeout(strTimer);
+  stop();
   $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
   $("legendFixed").style.display="none";
-  $("fixStrength").value=100; $("strengthVal").textContent="100%";
+  $("fixStrength").value=100; $("fixStrength2").value=100;
+  $("strengthVal").textContent="100%"; $("strengthVal2").textContent="100%";
   $("bassTrim").value=0; $("bassVal").textContent="0.0 dB";
   $("trebleTrim").value=0; $("trebleVal").textContent="0.0 dB";
 }
@@ -562,14 +568,30 @@ function renderFix(steps, chL, chR, sr, onProgress){
   return [L,R];
 }
 
+/* The corrective EQ (2-pass) is rendered once per strength and cached in
+   eqL/eqR; trims re-render from that cache with only 2 filter passes, so
+   slider changes update the audio almost instantly. */
+let eqL=null, eqR=null, eqSr=0, eqBands=0, renderGen=0, trimTimer=null, strTimer=null;
+
+function currentSettings(){
+  return {
+    intensity: Math.max(0, Math.min(100, +$("fixStrength").value || 0)) / 100,
+    bass: (+$("bassTrim").value)/10,
+    treble: (+$("trebleTrim").value)/10
+  };
+}
+
 function renderFixVersion(){
   if(!lastMetrics || !lastBuffer){ return; }
-  const intensity = Math.max(0, Math.min(100, +$("fixStrength").value || 0)) / 100;
+  const gen = ++renderGen;
+  const { intensity } = currentSettings();
   const sr = lastBuffer.sampleRate,
         chL = lastBuffer.getChannelData(0),
         chR = lastBuffer.numberOfChannels>1 ? lastBuffer.getChannelData(1) : chL;
   meterWrap.style.display="block";
+  status.textContent = "Rendering fixed version ...";
   setTimeout(()=>{
+    if(gen !== renderGen) return;
     // two-pass correction: pass 2 fixes the residual left by filter interactions
     let curL = chL, curR = chR, shapeCur = lastMetrics.shape, totalSteps = 0;
     for(let iter=0; iter<2; iter++){
@@ -582,38 +604,55 @@ function renderFixVersion(){
       shapeCur = computeBandShape(curL, curR, sr, curL.length,
         f=>{ meter.style.width=(50+30*(iter+f)/2)+"%"; }) || shapeCur;
     }
-    const L = Float32Array.from(curL), R = Float32Array.from(curR);
-    // tone trims (user-controlled) on top of the corrective EQ
-    const bass = (+$("bassTrim").value)/10, treble = (+$("trebleTrim").value)/10;
-    const trim = [];
-    if(Math.abs(bass) > 0.05) trim.push(["lshelf", 90, 0.707, bass]);
-    if(Math.abs(treble) > 0.05) trim.push(["hshelf", 8000, 0.707, treble]);
-    if(trim.length){ const [tL,tR] = renderFix(trim, L, R, sr); L.set(tL); R.set(tR); }
-    // loudness trim toward −14 LUFS, measured after EQ + trims
-    const lufsEq = measureLoudness(L, R, sr);
-    const g = Math.max(-12, Math.min(6, -14 - lufsEq));
-    if(Math.abs(g) > 0.05){ const gg = Math.pow(10, g/20);
-      for(let i=0;i<L.length;i++){ L[i]=softLimit(L[i]*gg); R[i]=softLimit(R[i]*gg); } }
-    const lufsF = measureLoudness(L, R, sr);
-    const shapeF = computeBandShape(L, R, sr, L.length, f=>{ meter.style.width=(80+20*f)+"%"; });
-    const buf = audioCtx.createBuffer(2, L.length, sr);
-    buf.getChannelData(0).set(L); buf.getChannelData(1).set(R);
-    FIX = { L, R, sr, buffer: buf, lufs: lufsF, shape: shapeF || lastMetrics.shape, gainDb: g, bands: totalSteps, intensity };
-    meterWrap.style.display="none"; meter.style.width="0";
-    status.textContent = "Fixed version ready — A/B it below (switching keeps the position).";
-    $("applyfix").disabled = false;
-    $("fixrow").style.display="none"; $("fixpanel").style.display="block";
-    $("legendFixed").style.display="inline";
+    if(gen !== renderGen) return;
+    eqL = Float32Array.from(curL); eqR = Float32Array.from(curR); eqSr = sr; eqBands = totalSteps;
+    finishFast(gen, intensity);
+  }, 30);
+}
+
+function finishFast(gen, intensity){
+  if(gen !== renderGen || !eqL || !lastMetrics) return;
+  const sr = eqSr;
+  const st = currentSettings();
+  intensity = (intensity===undefined || intensity===null) ? st.intensity : intensity;
+  let L = Float32Array.from(eqL), R = Float32Array.from(eqR);
+  // tone trims (user-controlled) on top of the corrective EQ
+  const trim = [];
+  if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 90, 0.707, st.bass]);
+  if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
+  if(trim.length){ const [tL,tR] = renderFix(trim, L, R, sr); L = tL; R = tR; }
+  // loudness trim toward −14 LUFS; a linear gain shifts LUFS exactly by g dB,
+  // so one measurement + exact offset is enough (limiter only touches peaks)
+  const lufsEq = measureLoudness(L, R, sr);
+  const g = Math.max(-12, Math.min(6, -14 - lufsEq));
+  if(Math.abs(g) > 0.05){ const gg = Math.pow(10, g/20);
+    for(let i=0;i<L.length;i++){ L[i]=softLimit(L[i]*gg); R[i]=softLimit(R[i]*gg); } }
+  const lufsF = lufsEq + g;
+  const buf = audioCtx.createBuffer(2, L.length, sr);
+  buf.getChannelData(0).set(L); buf.getChannelData(1).set(R);
+  FIX = { L, R, sr, buffer: buf, lufs: lufsF, shape: (FIX && FIX.shape) || lastMetrics.shape, gainDb: g, bands: eqBands, intensity };
+  meterWrap.style.display="none"; meter.style.width="0";
+  status.textContent = "Fixed version ready — A/B it below (switching keeps the position).";
+  $("applyfix").disabled = false;
+  $("fixrow").style.display="none"; $("fixpanel").style.display="block";
+  $("legendFixed").style.display="inline";
+  drawChart(lastShape, FIX.shape);
+  const trims = [];
+  if(Math.abs(st.bass) > 0.05) trims.push("bass "+(st.bass>0?"+":"")+st.bass.toFixed(1)+" dB");
+  if(Math.abs(st.treble) > 0.05) trims.push("treble "+(st.treble>0?"+":"")+st.treble.toFixed(1)+" dB");
+  $("fixstat").innerHTML =
+    `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) · ` +
+    `${eqBands} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength · ` +
+    `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward −14 LUFS" : "no loudness trim needed"}` +
+    (trims.length ? " · your trim: "+trims.join(", ") : "") + ".";
+  selectAB(1);
+  // refresh the before/after spectrum overlay in the background
+  setTimeout(()=>{
+    if(gen !== renderGen) return;
+    const shapeF = computeBandShape(L, R, sr, L.length);
+    if(gen !== renderGen || !FIX) return;
+    FIX.shape = shapeF || FIX.shape;
     drawChart(lastShape, FIX.shape);
-    const trims = [];
-    if(Math.abs(bass) > 0.05) trims.push("bass "+(bass>0?"+":"")+bass.toFixed(1)+" dB");
-    if(Math.abs(treble) > 0.05) trims.push("treble "+(treble>0?"+":"")+treble.toFixed(1)+" dB");
-    $("fixstat").innerHTML =
-      `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) · ` +
-      `${totalSteps} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength · ` +
-      `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward −14 LUFS" : "no loudness trim needed"}` +
-      (trims.length ? " · your trim: "+trims.join(", ") : "") + ".";
-    selectAB(1);
   }, 30);
 }
 
@@ -666,11 +705,24 @@ function tick(){
 }
 
 $("applyfix").addEventListener("click", applyFix);
-$("fixStrength").addEventListener("input", ()=>{ $("strengthVal").textContent = $("fixStrength").value+"%"; });
-$("bassTrim").addEventListener("input", ()=>{ const v=(+$("bassTrim").value)/10; $("bassVal").textContent = (v>0?"+":"")+v.toFixed(1)+" dB"; });
-$("trebleTrim").addEventListener("input", ()=>{ const v=(+$("trebleTrim").value)/10; $("trebleVal").textContent = (v>0?"+":"")+v.toFixed(1)+" dB"; });
-$("bassTrim").addEventListener("change", ()=>{ if(FIX) renderFixVersion(); });
-$("trebleTrim").addEventListener("change", ()=>{ if(FIX) renderFixVersion(); });
+function syncStrength(v){
+  $("fixStrength").value=v; $("fixStrength2").value=v;
+  $("strengthVal").textContent=v+"%"; $("strengthVal2").textContent=v+"%";
+}
+function scheduleStrength(){
+  clearTimeout(strTimer);
+  strTimer=setTimeout(()=>{ if(lastMetrics && lastBuffer) renderFixVersion(); }, 350);
+}
+$("fixStrength").addEventListener("input", ()=>{ syncStrength($("fixStrength").value); scheduleStrength(); });
+$("fixStrength2").addEventListener("input", ()=>{ syncStrength($("fixStrength2").value); scheduleStrength(); });
+function liveTrim(id, out){
+  const v=(+$(id).value)/10; $(out).textContent = (v>0?"+":"")+v.toFixed(1)+" dB";
+  if(FIX){ const gen=++renderGen; clearTimeout(trimTimer); trimTimer=setTimeout(()=>finishFast(gen), 140); }
+}
+$("bassTrim").addEventListener("input", ()=>liveTrim("bassTrim","bassVal"));
+$("trebleTrim").addEventListener("input", ()=>liveTrim("trebleTrim","trebleVal"));
+$("bassTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); finishFast(++renderGen); } });
+$("trebleTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); finishFast(++renderGen); } });
 $("play").addEventListener("click", ()=> playing ? pause() : play());
 $("abOrig").addEventListener("click", ()=>selectAB(0));
 $("abFixed").addEventListener("click", ()=>selectAB(1));
