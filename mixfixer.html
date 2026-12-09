@@ -124,6 +124,13 @@
         <option value="lofi">Lo-fi / Chillhop</option>
       </optgroup>
     </select>
+    <label for="vtarget">Release target:</label>
+    <select id="vtarget">
+      <option value="any">Any (no extra checks)</option>
+      <option value="streaming">Streaming (Spotify / Apple)</option>
+      <option value="club">Club / DJ sound system</option>
+      <option value="vinyl">Vinyl safe</option>
+    </select>
     <span class="status" id="status"></span>
   </div>
   <div class="meter" id="meterWrap"><i id="meter"></i></div>
@@ -378,6 +385,13 @@ function finish(buffer, sr, n, chL, chR, shape){
   const stMean = st.reduce((a,b)=>a+b,0)/st.length;
   const stSpread = Math.sqrt(st.reduce((a,b)=>a+(b-stMean)*(b-stMean),0)/st.length);
 
+  // sub-bass energy share below ~40 Hz (2x cascaded highpass estimate) —
+  // used by the Vinyl target check: cutting lathes struggle with rumble
+  const hp1=makeBiquad("highpass",40,0.707,0,sr), hp2=makeBiquad("highpass",40,0.707,0,sr);
+  let eTot=0, eHi=0;
+  for(let i=0;i<n;i+=3){ const v=(chL[i]+chR[i])/2; eTot+=v*v; const h=hp2.process(hp1.process(v)); eHi+=h*h; }
+  const subDb = eTot>1e-9 ? 10*Math.log10(Math.max(1e-12,eTot-eHi)/eTot) : -99;
+
   // stereo correlation over time (~2 s windows, 50% overlap) + bass mono check.
   // windows below the silence floor are marked null: correlation of (near-)silence
   // is numerical noise, not a mix problem — quiet fades/ outros must not trigger it
@@ -403,7 +417,7 @@ function finish(buffer, sr, n, chL, chR, shape){
   const bassMonoRatio = 10*Math.log10(lm/(lw+1e-12)+1e-12); // ~0 = bass survives mono
 
   meter.style.width="100%";
-  setTimeout(()=>renderResults({lufs,peakDb:20*Math.log10(peak+1e-12),crest,stSpread,corr,corrSeries,corrMin,corrMax,corrValid,dur:n/sr,bassMonoRatio,shape}),60);
+  setTimeout(()=>renderResults({lufs,peakDb:20*Math.log10(peak+1e-12),crest,stSpread,corr,corrSeries,corrMin,corrMax,corrValid,dur:n/sr,bassMonoRatio,subDb,shape}),60);
 }
 
 const corrColor = c => c < -0.1 ? "var(--bad)" : c < 0.2 ? "var(--warn)" : "var(--accent)";
@@ -420,7 +434,8 @@ function renderResults(m){
     ["Stereo correlation", m.corrValid ? m.corr.toFixed(2) : "—", m.corrValid ? corrColor(m.corr) : null],
     ["Corr min → max", m.corrValid ? (m.corrMin.toFixed(2)+" → "+m.corrMax.toFixed(2)) : "—", m.corrValid ? corrColor(m.corrMin) : null],
     ["Bass in mono", (m.bassMonoRatio>-1?"+":"")+m.bassMonoRatio.toFixed(1)+" dB",
-      m.bassMonoRatio < -3 ? "var(--bad)" : m.bassMonoRatio < -1.5 ? "var(--warn)" : "var(--accent)"]
+      m.bassMonoRatio < -3 ? "var(--bad)" : m.bassMonoRatio < -1.5 ? "var(--warn)" : "var(--accent)"],
+    ["Sub <40 Hz", (m.subDb>-98?"+":"")+m.subDb.toFixed(1)+" dB"]
   ].map(([k,v,c])=>`<div class="metric"><div class="k">${k}</div><div class="v"${c?` style="color:${c}"`:""}>${v}</div></div>`).join("");
 
   drawChart(m.shape);
@@ -742,6 +757,7 @@ $("dl").addEventListener("click", ()=>{
 
 function buildFindings(m){
   const genre=$("genre").value, ref=REFERENCE_CURVES[genre], F=[];
+  const tgt=$("vtarget") ? $("vtarget").value : "any";
   const rmean = BANDS.reduce((a,b)=>a+ref[b],0)/BANDS.length;
   const dev = m.shape.map((v,i)=>v-(ref[BANDS[i]]-rmean)); // zero-mean reference
   const name = i=>({31:"sub (20–45 Hz)",62:"low bass (45–90 Hz)",125:"bass/low-mid (90–180 Hz)",
@@ -763,19 +779,30 @@ function buildFindings(m){
   else F.push(["ok", `Loudness ${m.lufs.toFixed(1)} LUFS sits in a healthy streaming range.`]);
 
   if(m.peakDb>0) F.push(["bad", `Peak ${m.peakDb.toFixed(1)} dBFS — the file is clipping. Fix this before any other judgment; everything above is measured on clipped audio.`]);
-  else if(m.crest<8) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB suggests heavy limiting/brick-walling. Dynamics (spread ${m.stSpread.toFixed(1)} dB) ${m.stSpread<3?"are very flat — the track may feel fatiguing and lifeless.":"are somewhat compressed."}`]);
+  else if(m.peakDb>-1 && tgt==="streaming") F.push(["warn", `Peak ${m.peakDb.toFixed(1)} dBFS — for streaming leave at least 1 dB headroom: lossy encoding (MP3/AAC) can push true peaks back above full scale.`]);
+  if(m.crest<8) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB suggests heavy limiting/brick-walling. Dynamics (spread ${m.stSpread.toFixed(1)} dB) ${m.stSpread<3?"are very flat — the track may feel fatiguing and lifeless.":"are somewhat compressed."}${tgt==="vinyl"?" Vinyl cutting rewards dynamics — hard-limited audio risks groove distortion on loud sections.":""}`]);
   else if(m.crest>20) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB is very dynamic — check that the quiet parts survive on phone speakers and streaming.`]);
 
   if(m.corrMin < -0.1) F.push(["bad", `Stereo correlation collapses to ${m.corrMin.toFixed(2)} at one or more points (worst spot is marked on the correlation chart) — those moments cancel in mono: club PAs, phone speakers and mono summation lose them. Check wide delays, doubles and chorus for a Haas/phase issue.`]);
   else if(m.corrMin < 0.2) F.push(["warn", `Stereo correlation stays low (${m.corrMin.toFixed(2)} at the widest point) — the mix leans heavily on width and thins out on mono playback systems.`]);
-  if(m.bassMonoRatio<-3) F.push(["bad", `Bass loses ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — bass elements are cancelling each other out (phase/panning issue). Mono-sum the bass below ~120 Hz.`]);
-  else if(m.bassMonoRatio<-1.5) F.push(["warn", `Bass drops ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — mild cancellation below ~300 Hz.`]);
+  if(m.bassMonoRatio<-3) F.push(["bad", `Bass loses ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — bass elements are cancelling each other out (phase/panning issue). ${tgt==="vinyl"?"Vinyl cuts need near-mono bass: sum everything below ~150 Hz before mastering.":tgt==="club"?"Big club rigs run bass in mono below ~100 Hz — sum the low end.":"Mono-sum the bass below ~120 Hz."}`]);
+  else if(m.bassMonoRatio<-1.5) F.push(["warn", `Bass drops ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — mild cancellation below ~300 Hz.${tgt==="vinyl"?" Worth fixing before a vinyl cut.":""}`]);
+
+  if(tgt==="vinyl" && m.subDb>-18) F.push(["warn", `Vinyl: sub energy below 40 Hz is ${m.subDb.toFixed(1)} dB of the total — cutting lathes and needles struggle with rumble down there. A 25–30 Hz highpass before the master keeps the groove cuttable.`]);
+  if(tgt==="club" && m.lufs<=-14) F.push(["warn", `Club: masters for big systems usually land around −8 to −11 LUFS. Yours is streaming-quiet — fine for Spotify, but it will lack weight over a PA.`]);
+  if(tgt==="streaming" && m.lufs<-16) F.push(["warn", `Streaming: at ${m.lufs.toFixed(1)} LUFS platforms will turn the track up and you give up loudness consistency — −14 LUFS is the safe landing zone.`]);
 
   if(!F.length) F.push(["ok","No red flags against this reference — the tonal balance, loudness and stereo image look healthy. Trust your ears and move on."]);
 
   findings.innerHTML = F.map(([lvl,text])=>
     `<div class="finding ${lvl}"><span class="tag">${lvl==="ok"?"good":lvl}</span><span>${text}</span></div>`).join("");
 }
+
+$("vtarget").addEventListener("change", ()=>{
+  if(results.style.display!=="block" || !lastMetrics) return;
+  buildFindings(lastMetrics);
+  status.textContent="Release target changed — findings updated.";
+});
 
 $("genre").addEventListener("change", ()=>{
   if(results.style.display!=="block" || !lastMetrics) return;

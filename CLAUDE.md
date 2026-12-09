@@ -6,7 +6,7 @@ Two standalone single-file web tools. No build step, no dependencies, no server.
 
 | File | Purpose |
 |---|---|
-| `mixfixer.html` | Mix diagnosis: spectral analysis vs. genre reference, loudness/dynamics metrics, windowed stereo-correlation chart (`drawCorrChart`), plain-English findings |
+| `mixfixer.html` | Mix diagnosis: spectral analysis vs. genre reference, loudness/dynamics metrics (incl. `subDb` sub-<40 Hz share), windowed stereo-correlation chart (`drawCorrChart`), plain-English findings that adapt to the **Release target** select (`vtarget`: any / streaming / club / vinyl) |
 | `genre-snapshot.html` | Renders a mix through 3 mastering styles (A/B/C) with synced A/B playback and WAV export |
 | `README.md` | Embedding instructions and roadmap |
 
@@ -16,7 +16,7 @@ Two standalone single-file web tools. No build step, no dependencies, no server.
 2. HTML body — drop zone, controls, results containers.
 3. `<script>` part 1 — **Portable DSP module** (`makeBiquad`, `fft`, `compress`, `softClip`, `bassMono`, `measureLoudness`). Do not restructure this when doing UI work; it is meant to port 1:1 to C++/JUCE later.
 4. `<script>` part 2 — data + UI logic:
-   - `mixfixer.html`: `BANDS`, `REFERENCE_CURVES` (genre reference data), analysis pipeline, `buildFindings` (the plain-English report text + thresholds), `drawChart`, `drawCorrChart`, `buildFixSteps` (optional intensity arg; HF bands scaled softer), `renderFixVersion` (fix-strength slider + bass/treble trims trigger re-render)
+   - `mixfixer.html`: `BANDS`, `REFERENCE_CURVES` (genre reference data), analysis pipeline, `buildFindings` (the plain-English report text + thresholds; reads the `vtarget` select and appends target-specific findings — streaming peak headroom, club PA loudness, vinyl sub-rumble/groove — and adapts bass-mono/crest wording to the target), `drawChart`, `drawCorrChart`, `buildFixSteps` (optional intensity arg; HF bands scaled softer), `renderFixVersion` (fix-strength slider + bass/treble trims trigger re-render)
    - `genre-snapshot.html`: `PROFILES` (processing chains as data) + `GENRE_TILTS` (per-genre EQ tilts as data, prepended to every profile), render pipeline, player logic
 
 ## Rules
