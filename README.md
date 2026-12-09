@@ -8,7 +8,7 @@ nothing is uploaded anywhere.
 
 | File | Tool | What it does |
 |---|---|---|
-| `mix-doctor.html` | **Mix Doctor** (diagnosis + auto-fix) | Analyzes a finished stereo mix and produces a plain-English report: spectral deviations vs. a genre reference curve (Pop / Rock / EDM / Hip-Hop / Acoustic), approximate integrated LUFS, peak, crest factor, short-term dynamics, stereo correlation and bass mono-compatibility. **Apply Auto-Fix** renders a corrected version (2-pass corrective EQ built from the findings + loudness trim toward −14 LUFS with a soft limiter), A/B-able against the original in sync, with a before/after spectrum overlay and WAV export. |
+| `mixfixer.html` | **MixFixer** (diagnosis + auto-fix) | Analyzes a finished stereo mix and produces a plain-English report: spectral deviations vs. a genre reference curve (Pop / Rock / EDM / Hip-Hop / Acoustic), approximate integrated LUFS, peak, crest factor, short-term dynamics, stereo correlation and bass mono-compatibility. **Apply Auto-Fix** renders a corrected version (2-pass corrective EQ built from the findings + loudness trim toward −14 LUFS with a soft limiter), A/B-able against the original in sync, with a before/after spectrum overlay and WAV export. |
 | `genre-snapshot.html` | **Genre Snapshot** (A/B) | Renders the same mix through three instant mastering styles — **A Streaming Pop**, **B Club Loud**, **C Vinyl Safe** — and lets you A/B them while playing (position stays in sync when you switch). Each snapshot shows approximate LUFS and can be exported as WAV. |
 
 ## Embedding on your site
@@ -16,7 +16,7 @@ nothing is uploaded anywhere.
 Both files are self-contained. Either upload them as-is and link/iframe them:
 
 ```html
-<iframe src="/tools/mix-doctor.html" style="width:100%;min-height:1100px;border:0" loading="lazy" title="Mix Doctor"></iframe>
+<iframe src="/tools/mixfixer.html" style="width:100%;min-height:1100px;border:0" loading="lazy" title="MixFixer"></iframe>
 <iframe src="/tools/genre-snapshot.html" style="width:100%;min-height:1000px;border:0" loading="lazy" title="Genre Snapshot"></iframe>
 ```
 
@@ -25,7 +25,7 @@ The File API requires a user gesture/secure context: serve over **HTTPS** (or lo
 
 ## Tuning
 
-- **Genre reference curves** live in `REFERENCE_CURVES` in `mix-doctor.html` (octave-band dB, relative shape). Adjust the numbers to taste — the findings text thresholds are in `buildFindings`.
+- **Genre reference curves** live in `REFERENCE_CURVES` in `mixfixer.html` (octave-band dB, relative shape). Adjust the numbers to taste — the findings text thresholds are in `buildFindings`.
 - **Mastering style chains** live in `PROFILES` in `genre-snapshot.html`. Each step is data (`["lshelf", 90, 0.707, 1.0]` = low shelf 90 Hz +1 dB), so new styles can be added without touching DSP code.
 
 ## Path to a desktop app / plugin

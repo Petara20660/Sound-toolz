@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mix Doctor — Find out what is wrong with your mix</title>
+<title>MixFixer — Find out what is wrong with your mix</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='%230e1116' stroke='%232a3342' stroke-width='2'/%3E%3Cpath d='M10 32h8l4-7 4 10 3-6h5l4-14 6 28 5-11h5' fill='none' stroke='%2338d996' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
   :root{
     --bg:#0e1116; --panel:#161b23; --panel2:#1d242e; --line:#2a3342;
@@ -12,8 +13,9 @@
   *{box-sizing:border-box;margin:0;padding:0}
   body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,-apple-system,sans-serif;min-height:100vh;padding:32px 16px}
   .wrap{max-width:960px;margin:0 auto}
-  h1{font-size:26px;letter-spacing:.5px}
+  h1{font-size:26px;letter-spacing:.5px;display:flex;align-items:center;gap:12px}
   h1 span{color:var(--accent)}
+  h1 .mark{flex-shrink:0}
   .sub{color:var(--muted);margin:8px 0 24px;font-size:14px}
   .privacy{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:4px 12px;font-size:12px;color:var(--accent);margin-bottom:20px}
   .drop{border:2px dashed var(--line);border-radius:14px;background:var(--panel);padding:48px 24px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
@@ -64,7 +66,23 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Mix <span>Doctor</span></h1>
+  <h1>
+    <svg class="mark" viewBox="0 0 120 120" width="44" height="44" aria-hidden="true">
+      <defs>
+        <linearGradient id="mfm-badge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#1d242e"/><stop offset="1" stop-color="#0e1116"/>
+        </linearGradient>
+        <linearGradient id="mfm-wave" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#38d996"/><stop offset="0.6" stop-color="#38d996"/><stop offset="1" stop-color="#f0b429"/>
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="112" height="112" rx="26" fill="url(#mfm-badge)" stroke="#2a3342" stroke-width="3"/>
+      <path d="M 18 60 H 34 L 41 47 L 48 68 L 54 55 H 64 L 73 30 L 84 90 L 93 60 H 102"
+            fill="none" stroke="url(#mfm-wave)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="18" cy="60" r="4.5" fill="#38d996"/>
+    </svg>
+    Mix<span>Fixer</span>
+  </h1>
   <div class="sub">Upload a finished stereo mix and get a plain-English diagnosis: what sticks out against your genre's tonal balance, and what it usually means.</div>
   <div class="privacy">&#128274; 100% in your browser — your audio never leaves your device</div>
 
@@ -518,7 +536,7 @@ $("dl").addEventListener("click", ()=>{
   if(!FIX) return;
   const url = URL.createObjectURL(encodeWav(FIX.L, FIX.R, FIX.sr));
   const a = document.createElement("a");
-  a.href=url; a.download="mix-doctor-fixed.wav"; a.click();
+  a.href=url; a.download="mixfixer-fixed.wav"; a.click();
   URL.revokeObjectURL(url);
 });
 
