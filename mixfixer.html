@@ -830,40 +830,69 @@ function buildFindings(m){
   const tgt=$("vtarget") ? $("vtarget").value : "any";
   const rmean = BANDS.reduce((a,b)=>a+ref[b],0)/BANDS.length;
   const dev = m.shape.map((v,i)=>v-(ref[BANDS[i]]-rmean)); // zero-mean reference
-  const name = i=>({31:"sub (20–45 Hz)",62:"low bass (45–90 Hz)",125:"bass/low-mid (90–180 Hz)",
-    250:"low-mids (180–355 Hz)",500:"mids (355–710 Hz)",1000:"upper-mids (0.7–1.4 kHz)",
-    2000:"presence (1.4–2.8 kHz)",4000:"highs (2.8–5.6 kHz)",8000:"air, low (5.6–11 kHz)",16000:"air, high (11–22 kHz)"})[i];
-
+  const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
+    "presence","highs","air","top air"];
   const gname = GENRE_NAMES[genre] || genre;
-  BANDS.forEach((f,i)=>{
-    const d=dev[i];
-    if(d>3.5) F.push(["bad", `${name(i)} is +${d.toFixed(1)} dB hotter than the ${gname} reference — it will crowd the mix and can pump compressors. Consider cutting 2–4 dB there or re-balancing the parts feeding it.`]);
-    else if(d>2) F.push(["warn", `${name(i)} is +${d.toFixed(1)} dB above reference — slightly heavy. A gentle 1–2 dB cut usually tightens things up.`]);
-    else if(d<-4) F.push(["bad", `${name(i)} is ${d.toFixed(1)} dB under the ${gname} reference — this region is getting lost and the mix may sound thin or dull in that range.`]);
-    else if(d<-2.5) F.push(["warn", `${name(i)} is ${d.toFixed(1)} dB under reference — slightly recessed.`]);
+  const list = a => a.length<=3 ? a.join(", ")
+    : a.slice(0,3).join(", ")+` and ${a.length-3} more`;
+
+  // band balance, merged into at most two findings (worst severity wins)
+  const hot=[], low=[];
+  dev.forEach((d,i)=>{
+    if(d>2) hot.push([NAME[i], d]);
+    else if(d<-2.5) low.push([NAME[i], d]);
   });
+  if(hot.length){
+    const bad = hot.some(e=>e[1]>3.5);
+    const lo=Math.min(...hot.map(e=>e[1])), hi=Math.max(...hot.map(e=>e[1]));
+    F.push([bad?"bad":"warn", `${list(hot.map(e=>e[0]))} ${hot.length>1?"are":"is"} +${lo.toFixed(1)} to +${hi.toFixed(1)} dB above the ${gname} reference \u2014 this crowds the mix and can pump compressors. Cut the worst band 2\u20134 dB or rebalance the parts feeding it.`]);
+  }
+  if(low.length){
+    const bad = low.some(e=>e[1]<-4);
+    const lo=Math.min(...low.map(e=>e[1])), hi=Math.max(...low.map(e=>e[1]));
+    F.push([bad?"bad":"warn", `${list(low.map(e=>e[0]))} ${low.length>1?"are":"is"} ${lo.toFixed(1)} to ${hi.toFixed(1)} dB under the ${gname} reference \u2014 this region gets lost and the mix may sound thin there. A gentle boost usually brings it back.`]);
+  }
 
-  if(m.lufs>-10) F.push(["bad", `Loudness ${m.lufs.toFixed(1)} LUFS is very hot. Streaming platforms turn this down, and the normalization kills the loudness advantage while the compression damage stays. Consider mastering closer to −14 LUFS.`]);
-  else if(m.lufs>-12.5) F.push(["warn", `Loudness ${m.lufs.toFixed(1)} LUFS is on the loud side for streaming (target ≈ −14 LUFS).`]);
-  else if(m.lufs<-18) F.push(["warn", `Loudness ${m.lufs.toFixed(1)} LUFS is quiet — fine for a pre-master, but for streaming release aim for roughly −14 LUFS.`]);
-  else F.push(["ok", `Loudness ${m.lufs.toFixed(1)} LUFS sits in a healthy streaming range.`]);
+  // loudness (generic; the streaming target adds its own card below)
+  if(tgt!=="streaming"){
+    if(m.lufs>-10) F.push(["bad", `Loudness ${m.lufs.toFixed(1)} LUFS is very hot \u2014 platforms turn it down and the compression damage stays. Aim closer to \u221214 LUFS.`]);
+    else if(m.lufs>-12.5) F.push(["warn", `Loudness ${m.lufs.toFixed(1)} LUFS is on the loud side (streaming target \u2248 \u221214 LUFS).`]);
+    else if(m.lufs<-18) F.push(["warn", `Loudness ${m.lufs.toFixed(1)} LUFS is quiet \u2014 fine for a pre-master; for streaming aim \u2248 \u221214 LUFS.`]);
+    else F.push(["ok", `Loudness ${m.lufs.toFixed(1)} LUFS is in a healthy range for release.`]);
+  }
 
-  if(m.peakDb>0) F.push(["bad", `Peak ${m.peakDb.toFixed(1)} dBFS — the file is clipping. Fix this before any other judgment; everything above is measured on clipped audio.`]);
-  else if(m.peakDb>-1 && tgt==="streaming") F.push(["warn", `Peak ${m.peakDb.toFixed(1)} dBFS — for streaming leave at least 1 dB headroom: lossy encoding (MP3/AAC) can push true peaks back above full scale.`]);
-  if(m.crest<8) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB suggests heavy limiting/brick-walling. Dynamics (spread ${m.stSpread.toFixed(1)} dB) ${m.stSpread<3?"are very flat — the track may feel fatiguing and lifeless.":"are somewhat compressed."}${tgt==="vinyl"?" Vinyl cutting rewards dynamics — hard-limited audio risks groove distortion on loud sections.":""}`]);
-  else if(m.crest>20) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB is very dynamic — check that the quiet parts survive on phone speakers and streaming.`]);
+  if(m.peakDb>0) F.push(["bad", `Peak ${m.peakDb.toFixed(1)} dBFS \u2014 the file is clipping. Fix this first; everything above was measured on clipped audio.`]);
+  else if(m.peakDb>-1 && tgt==="streaming") F.push(["warn", `Peak ${m.peakDb.toFixed(1)} dBFS \u2014 leave \u22651 dB headroom for streaming: lossy encoding can push peaks back up.`]);
 
-  if(m.corrMin < -0.1) F.push(["bad", `Stereo correlation collapses to ${m.corrMin.toFixed(2)} at one or more points (worst spot is marked on the correlation chart) — those moments cancel in mono: club PAs, phone speakers and mono summation lose them. Check wide delays, doubles and chorus for a Haas/phase issue.`]);
-  else if(m.corrMin < 0.2) F.push(["warn", `Stereo correlation stays low (${m.corrMin.toFixed(2)} at the widest point) — the mix leans heavily on width and thins out on mono playback systems.`]);
-  if(m.bassMonoRatio<-3) F.push(["bad", `Bass loses ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — bass elements are cancelling each other out (phase/panning issue). ${tgt==="vinyl"?"Vinyl cuts need near-mono bass: sum everything below ~150 Hz before mastering.":tgt==="club"?"Big club rigs run bass in mono below ~100 Hz — sum the low end.":"Mono-sum the bass below ~120 Hz."}`]);
-  else if(m.bassMonoRatio<-1.5) F.push(["warn", `Bass drops ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — mild cancellation below ~300 Hz.${tgt==="vinyl"?" Worth fixing before a vinyl cut.":""}`]);
+  if(m.crest<8) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB \u2014 heavy brick-wall limiting; loud sections risk sounding fatiguing${tgt==="vinyl"?" and the vinyl groove may distort":""}.`]);
+  else if(m.crest>20) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB is very dynamic \u2014 check the quiet parts survive on phone speakers and streaming.`]);
 
-  if(tgt==="vinyl" && m.subDb>-18) F.push(["warn", `Vinyl: sub energy below 40 Hz is ${m.subDb.toFixed(1)} dB of the total — cutting lathes and needles struggle with rumble down there. A 25–30 Hz highpass before the master keeps the groove cuttable.`]);
-  if(tgt==="club" && m.lufs<=-14) F.push(["warn", `Club: masters for big systems usually land around −8 to −11 LUFS. Yours is streaming-quiet — fine for Spotify, but it will lack weight over a PA.`]);
-  if(tgt==="streaming" && m.lufs<-16) F.push(["warn", `Streaming: at ${m.lufs.toFixed(1)} LUFS platforms will turn the track up and you give up loudness consistency — −14 LUFS is the safe landing zone.`]);
+  if(m.corrMin < -0.1) F.push(["bad", `Stereo correlation collapses to ${m.corrMin.toFixed(2)} (marked on the chart) \u2014 those moments cancel in mono. Check wide delays, doubles and chorus for phase issues.`]);
+  else if(m.corrMin < 0.2) F.push(["warn", `Stereo correlation stays low (${m.corrMin.toFixed(2)} at the widest point) \u2014 the mix thins out on mono playback systems.`]);
 
-  if(!F.length) F.push(["ok","No red flags against this reference — the tonal balance, loudness and stereo image look healthy. Trust your ears and move on."]);
+  if(m.bassMonoRatio<-3) F.push(["bad", `Bass loses ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono \u2014 bass elements are cancelling. ${tgt==="vinyl"?"Sum everything below ~150 Hz before the vinyl cut.":tgt==="club"?"Sum bass in mono below ~100 Hz for club rigs.":"Mono-sum the bass below ~120 Hz."}`]);
+  else if(m.bassMonoRatio<-1.5) F.push(["warn", `Bass drops ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono \u2014 mild cancellation below ~300 Hz${tgt==="vinyl" ? "; worth fixing before a vinyl cut":""}.`]);
 
+  // release-target checks \u2014 always one verdict card so target changes stay visible
+  if(tgt==="vinyl"){
+    if(m.subDb>-18) F.push(["warn", `Vinyl: sub energy below 40 Hz is ${m.subDb.toFixed(1)} dB of total \u2014 lathes struggle with that rumble. A 25\u201330 Hz highpass before the master keeps the groove cuttable.`]);
+    else F.push(["ok", `Vinyl: sub energy below 40 Hz is ${m.subDb.toFixed(1)} dB of total \u2014 low enough to keep the groove clean.`]);
+  }
+  if(tgt==="club"){
+    if(m.lufs<=-14) F.push(["warn", `Club: ${m.lufs.toFixed(1)} LUFS is streaming-quiet \u2014 big systems want roughly \u22128 to \u221211 LUFS for weight over a PA.`]);
+    else if(m.lufs<=-7.5) F.push(["ok", `Club: ${m.lufs.toFixed(1)} LUFS carries good weight over a PA (club masters usually land \u22128 to \u221211).`]);
+    else F.push(["warn", `Club: ${m.lufs.toFixed(1)} LUFS is hotter than club masters usually are (\u22128 to \u221211 LUFS) \u2014 fine if intended, but watch PA headroom.`]);
+  }
+  if(tgt==="streaming"){
+    if(m.lufs<-16) F.push(["warn", `Streaming: at ${m.lufs.toFixed(1)} LUFS platforms will turn the track up \u2014 \u221214 LUFS is the safe landing zone.`]);
+    else if(m.lufs>-12) F.push(["warn", `Streaming: ${m.lufs.toFixed(1)} LUFS is hotter than the \u2248\u221214 LUFS platform target \u2014 normalization will turn it down.`]);
+    else F.push(["ok", `Streaming: ${m.lufs.toFixed(1)} LUFS is in the safe zone \u2014 platforms will leave the level essentially as-is.`]);
+  }
+
+  if(!F.length) F.push(["ok","No red flags against this reference \u2014 tonal balance, loudness and stereo image look healthy. Trust your ears and move on."]);
+
+  const order={bad:0,warn:1,ok:2};
+  F.sort((a,b)=>order[a[0]]-order[b[0]]);
   findings.innerHTML = F.map(([lvl,text])=>
     `<div class="finding ${lvl}"><span class="tag">${lvl==="ok"?"good":lvl}</span><span>${text}</span></div>`).join("");
 }
