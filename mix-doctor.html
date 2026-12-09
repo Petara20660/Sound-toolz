@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mix Doctor — Find out what is wrong with your mix</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b23; --panel2:#1d242e; --line:#2a3342;
+    --text:#e8edf4; --muted:#8b97a8; --accent:#38d996; --warn:#f0b429; --bad:#f0534f;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,-apple-system,sans-serif;min-height:100vh;padding:32px 16px}
+  .wrap{max-width:960px;margin:0 auto}
+  h1{font-size:26px;letter-spacing:.5px}
+  h1 span{color:var(--accent)}
+  .sub{color:var(--muted);margin:8px 0 24px;font-size:14px}
+  .privacy{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:4px 12px;font-size:12px;color:var(--accent);margin-bottom:20px}
+  .drop{border:2px dashed var(--line);border-radius:14px;background:var(--panel);padding:48px 24px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
+  .drop:hover,.drop.over{border-color:var(--accent);background:var(--panel2)}
+  .drop .big{font-size:17px;font-weight:600}
+  .drop .small{color:var(--muted);font-size:13px;margin-top:6px}
+  .row{display:flex;gap:12px;align-items:center;margin:20px 0;flex-wrap:wrap}
+  label{font-size:13px;color:var(--muted)}
+  select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:14px}
+  .status{font-size:13px;color:var(--muted);min-height:18px}
+  .meter{height:4px;background:var(--panel2);border-radius:2px;overflow:hidden;margin-top:6px;display:none}
+  .meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin-top:20px;display:none}
+  .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:18px}
+  .metric{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .metric .v{font-size:20px;font-weight:700;margin-top:2px}
+  .metric .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
+  canvas{width:100%;border-radius:10px;background:#0a0d12}
+  .findings{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+  .finding{display:flex;gap:10px;align-items:flex-start;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.45}
+  .finding .tag{flex-shrink:0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;padding:2px 8px;border-radius:6px;margin-top:1px}
+  .finding.ok{border-left-color:var(--accent)} .finding.ok .tag{background:rgba(56,217,150,.15);color:var(--accent)}
+  .finding.warn{border-left-color:var(--warn)} .finding.warn .tag{background:rgba(240,180,41,.15);color:var(--warn)}
+  .finding.bad{border-left-color:var(--bad)} .finding.bad .tag{background:rgba(240,83,79,.15);color:var(--bad)}
+  .footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.6}
+  @media(max-width:560px){.metrics{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Mix <span>Doctor</span></h1>
+  <div class="sub">Upload a finished stereo mix and get a plain-English diagnosis: what sticks out against your genre's tonal balance, and what it usually means.</div>
+  <div class="privacy">&#128274; 100% in your browser — your audio never leaves your device</div>
+
+  <div class="drop" id="drop">
+    <div class="big">Drop your mix here (WAV / MP3 / FLAC / M4A)</div>
+    <div class="small">or click to choose a file &middot; stereo mixdown, up to ~10 minutes</div>
+  </div>
+  <input type="file" id="file" accept="audio/*" hidden>
+
+  <div class="row">
+    <label for="genre">Reference genre:</label>
+    <select id="genre">
+      <option value="pop">Pop</option>
+      <option value="rock">Rock</option>
+      <option value="edm">EDM / Dance</option>
+      <option value="hiphop">Hip-Hop / Trap</option>
+      <option value="acoustic">Acoustic / Jazz</option>
+    </select>
+    <span class="status" id="status"></span>
+  </div>
+  <div class="meter" id="meterWrap"><i id="meter"></i></div>
+
+  <div class="card" id="results">
+    <div class="metrics" id="metrics"></div>
+    <canvas id="chart" width="1800" height="520" style="aspect-ratio:1800/520"></canvas>
+    <div class="findings" id="findings"></div>
+  </div>
+
+  <div class="footer">
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS.
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================= Portable DSP module (keep self-contained for later native port) ================= */
+
+function makeBiquad(type, freq, Q, gainDb){
+  const A = Math.pow(10, (gainDb||0)/40), w0 = 2*Math.PI*freq/48000,
+        cw = Math.cos(w0), sw = Math.sin(w0), q = Q||0.707, alpha = sw/(2*q);
+  let b0,b1,b2,a0,a1,a2;
+  switch(type){
+    case "highpass":  b0=(1+cw)/2; b1=-(1+cw); b2=(1+cw)/2; a0=1+alpha; a1=-2*cw; a2=1-alpha; break;
+    case "lowshelf":  { const sq=A*2*Math.sqrt(A)*alpha;
+      b0=A*((A+1)-(A-1)*cw+sq); b1=2*A*((A-1)-(A+1)*cw); b2=A*((A+1)-(A-1)*cw-sq);
+      a0=(A+1)+(A-1)*cw+sq; a1=-2*((A-1)+(A+1)*cw); a2=(A+1)+(A-1)*cw-sq; break; }
+    case "highshelf": { const sq=A*2*Math.sqrt(A)*alpha;
+      b0=A*((A+1)+(A-1)*cw+sq); b1=-2*A*((A-1)+(A+1)*cw); b2=A*((A+1)+(A-1)*cw-sq);
+      a0=(A+1)-(A-1)*cw+sq; a1=2*((A-1)-(A+1)*cw); a2=(A+1)-(A-1)*cw-sq; break; }
+    default: b0=1;b1=0;b2=0;a0=1;a1=0;a2=0;
+  }
+  return { b0:b0/a0, b1:b1/a0, b2:b2/a0, a1:a1/a0, a2:a2/a0, x1:0, x2:0, y1:0, y2:0,
+    process(x){ const y = this.b0*x + this.b1*this.x1 + this.b2*this.x2 - this.a1*this.y1 - this.a2*this.y2;
+      this.x2=this.x1; this.x1=x; this.y2=this.y1; this.y1=y; return y; } };
+}
+
+function fft(re, im){ // in-place radix-2
+  const n = re.length;
+  for(let i=1,j=0;i<n;i++){ let bit=n>>1; for(;j&bit;bit>>=1) j^=bit; j^=bit;
+    if(i<j){ let t=re[i];re[i]=re[j];re[j]=t; t=im[i];im[i]=im[j];im[j]=t; } }
+  for(let len=2;len<=n;len<<=1){
+    const ang = -2*Math.PI/len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for(let i=0;i<n;i+=len){
+      let cwr=1, cwi=0;
+      for(let k=0;k<len/2;k++){
+        const ur=re[i+k], ui=im[i+k],
+              vr=re[i+k+len/2]*cwr - im[i+k+len/2]*cwi,
+              vi=re[i+k+len/2]*cwi + im[i+k+len/2]*cwr;
+        re[i+k]=ur+vr; im[i+k]=ui+vi; re[i+k+len/2]=ur-vr; im[i+k+len/2]=ui-vi;
+        const t=cwr*wr-cwi*wi; cwi=cwr*wi+cwi*wr; cwr=t;
+      }
+    }
+  }
+}
+
+function hann(n){ const w=new Float64Array(n); for(let i=0;i<n;i++) w[i]=0.5-0.5*Math.cos(2*Math.PI*i/(n-1)); return w; }
+
+/* Approximate integrated LUFS (ITU-R BS.1770-style K-weighting, mono/stereo sum) */
+function measureLoudness(L, R, sr){
+  const n = L.length, kL = new Float64Array(n), kR = new Float64Array(n);
+  const stages = [ makeBiquad("highshelf",1681,0.707,3.999), makeBiquad("highpass",38,0.5,0) ];
+  for(const ch of [[L,kL],[R,kR]]){
+    for(const s of stages){ for(let i=0;i<n;i++) ch[1][i]=s.process(ch[0][i]); for(const k in s){ if(k[0]!=='x'&&k[0]!=='y') continue; s[k]=0; } }
+  }
+  const block = Math.round(0.4*sr), hop = Math.round(0.1*sr), blocks=[];
+  for(let start=0; start+block<=n; start+=hop){
+    let ms=0; for(let i=0;i<block;i++){ ms += kL[start+i]*kL[start+i] + kR[start+i]*kR[start+i]; }
+    blocks.push(ms/block);
+  }
+  if(!blocks.length) return -70;
+  const loud = b => -0.691 + 10*Math.log10(Math.max(b,1e-12));
+  let sum=0,cnt=0;
+  for(const b of blocks) if(loud(b) > -70){ sum+=b; cnt++; }
+  if(!cnt) return -70;
+  const rel = loud(sum/cnt) - 10; sum=0; cnt=0;
+  for(const b of blocks) if(loud(b) > -70 && loud(b) > rel){ sum+=b; cnt++; }
+  return cnt ? loud(sum/cnt) : -70;
+}
+
+/* ================= Genre reference curves (heuristic, octave-band dB, adjustable data) ================= */
+const BANDS = [31,62,125,250,500,1000,2000,4000,8000,16000];
+const REFERENCE_CURVES = { // relative octave-band level, dB, 0 = band average
+  pop:      { "31":0,  "62":2, "125":3, "250":1.5, "500":0, "1000":-0.5, "2000":-1.5, "4000":-2, "8000":-4, "16000":-8 },
+  rock:     { "31":-2, "62":0, "125":2, "250":1.5, "500":0.5, "1000":0, "2000":-0.5, "4000":-1, "8000":-4, "16000":-9 },
+  edm:      { "31":1,  "62":3, "125":3, "250":1, "500":-0.5, "1000":-1, "2000":-1.5, "4000":-2, "8000":-3.5, "16000":-7 },
+  hiphop:   { "31":2,  "62":4, "125":3, "250":1.5, "500":0, "1000":-0.5, "2000":-1.5, "4000":-2.5, "8000":-5, "16000":-10 },
+  acoustic: { "31":-6, "62":-3,"125":1, "250":1.5, "500":1, "1000":0.5, "2000":0, "4000":-1.5, "8000":-5, "16000":-11 }
+};
+
+/* ================= Analysis pipeline ================= */
+const $ = id => document.getElementById(id);
+const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
+      meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
+
+drop.addEventListener("click", ()=>fileInput.click());
+["dragover","dragenter"].forEach(e=>drop.addEventListener(e, ev=>{ev.preventDefault();drop.classList.add("over");}));
+["dragleave","drop"].forEach(e=>drop.addEventListener(e, ev=>{ev.preventDefault();drop.classList.remove("over");}));
+drop.addEventListener("drop", ev=>{ const f=ev.dataTransfer.files[0]; if(f) load(f); });
+fileInput.addEventListener("change", ()=>{ if(fileInput.files[0]) load(fileInput.files[0]); });
+
+let audioCtx=null;
+function load(file){
+  status.textContent = "Decoding " + file.name + " ...";
+  meterWrap.style.display="none"; results.style.display="none";
+  audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+  file.arrayBuffer().then(buf => audioCtx.decodeAudioData(buf)).then(analyze)
+    .catch(()=>{ status.textContent = "Could not decode that file — try WAV, MP3, FLAC or M4A."; });
+}
+
+function analyze(buffer){
+  const sr = buffer.sampleRate, n = buffer.length, chL = buffer.getChannelData(0),
+        chR = buffer.numberOfChannels>1 ? buffer.getChannelData(1) : chL;
+  status.textContent = "Analyzing spectrum ...";
+  meterWrap.style.display="block"; meter.style.width="15%";
+
+  // --- spectrum: average of up to 24 windows across the track ---
+  const N = 8192, win = hann(N), spec = new Float64Array(N/2);
+  const skip = Math.floor(n*0.05), usable = n - 2*skip, count = Math.min(24, Math.max(1, Math.floor(usable/N)));
+  let used=0;
+  for(let w=0; w<count; w++){
+    const start = skip + Math.floor(w*(usable-count)/count);
+    let rms=0; for(let i=0;i<N;i+=8){ const s=chL[start+i]+chR[start+i]; rms+=s*s; } rms=Math.sqrt(rms/(N/8));
+    if(rms < 1e-4) continue;
+    const re=new Float64Array(N), im=new Float64Array(N);
+    for(let i=0;i<N;i++){ const m=(chL[start+i]+chR[start+i])/2; re[i]=m*win[i]; }
+    fft(re,im);
+    for(let k=0;k<N/2;k++) spec[k]+= re[k]*re[k]+im[k]*im[k];
+    used++;
+    meter.style.width = (15+45*(w+1)/count)+"%";
+  }
+  if(!used){ status.textContent="The file seems to be silent."; meterWrap.style.display="none"; return; }
+  for(let k=0;k<N/2;k++) spec[k]/=used;
+  const binHz = sr/N, bandDb = BANDS.map(f=>{
+    const f1 = f/Math.pow(2,1/6), f2 = f*Math.pow(2,1/6);
+    let e=0,c=0;
+    for(let k=1;k<N/2;k++){ const hz=k*binHz; if(hz>=f1&&hz<f2){ e+=spec[k]; c++; } }
+    if(!c){ // below bin resolution: take nearest bins
+      const k0=Math.max(1,Math.round(f/binHz)); e=spec[k0]; c=1;
+      for(let k=Math.max(1,k0-1);k<=k0+1;k++) e+=spec[k];
+      c=3;
+    }
+    return 10*Math.log10(e/c + 1e-24);
+  });
+  // normalize shape: remove overall tilt offset so only distribution matters here
+  const mean = bandDb.reduce((a,b)=>a+b,0)/bandDb.length;
+  const shape = bandDb.map(v=>v-mean);
+
+  status.textContent = "Measuring loudness and dynamics ..."; meter.style.width="70%";
+  // give the UI a tick before the heavy loudness pass
+  setTimeout(()=>{ finish(buffer, sr, n, chL, chR, shape); }, 30);
+}
+
+function finish(buffer, sr, n, chL, chR, shape){
+  const lufs = measureLoudness(chL, chR, sr);
+  meter.style.width="90%";
+
+  let peak=0, sumSq=0;
+  for(let i=0;i<n;i++){ const a=Math.abs(chL[i]),b=Math.abs(chR[i]); if(a>peak)peak=a; if(b>peak)peak=b; }
+  const rmsStep = Math.max(1, Math.floor(n/200000));
+  for(let i=0;i<n;i+=rmsStep){ sumSq += chL[i]*chL[i] + chR[i]*chR[i]; }
+  const rms = Math.sqrt(sumSq/(n/rmsStep)/2);
+  const crest = 20*Math.log10(peak/(rms+1e-12));
+
+  // short-term RMS spread (rough dynamics indicator)
+  const win3 = 3*sr, hop = win3/4, st=[];
+  for(let s=0; s+win3<=n; s+=hop){ let e=0;
+    for(let i=s;i<s+win3;i+=4){ e+=chL[i]*chL[i]+chR[i]*chR[i]; }
+    st.push(10*Math.log10(e/(win3/4)/2+1e-12));
+  }
+  const stMean = st.reduce((a,b)=>a+b,0)/st.length;
+  const stSpread = Math.sqrt(st.reduce((a,b)=>a+(b-stMean)*(b-stMean),0)/st.length);
+
+  // stereo correlation + bass mono check
+  let lr=0,ll=0,rr=0;
+  for(let i=0;i<n;i+=7){ lr+=chL[i]*chR[i]; ll+=chL[i]*chL[i]; rr+=chR[i]*chR[i]; }
+  const corr = lr/(Math.sqrt(ll*rr)+1e-12);
+  const lowMono = new Float64Array(n), lowWide = new Float64Array(n);
+  for(let i=0;i<n;i++){ const m=(chL[i]+chR[i])/2; lowMono[i]=m; lowWide[i]=Math.sqrt((chL[i]*chL[i]+chR[i]*chR[i])/2+1e-12); }
+  let lm=0,lw=0; for(let i=0;i<n;i+=5){ lm+=lowMono[i]*lowMono[i]; lw+=lowWide[i]*lowWide[i]; }
+  const bassMonoRatio = 10*Math.log10(lm/(lw+1e-12)+1e-12); // ~0 = bass survives mono
+
+  meter.style.width="100%";
+  setTimeout(()=>renderResults({lufs,peakDb:20*Math.log10(peak+1e-12),crest,stSpread,corr,bassMonoRatio,shape}),60);
+}
+
+function renderResults(m){
+  status.textContent = "Done."; meterWrap.style.display="none";
+  results.style.display="block";
+
+  metrics.innerHTML = [
+    ["Loudness", m.lufs.toFixed(1)+" LUFS"],
+    ["True-ish peak", m.peakDb.toFixed(1)+" dBFS"],
+    ["Crest factor", m.crest.toFixed(1)+" dB"],
+    ["Dynamics (ST spread)", m.stSpread.toFixed(1)+" dB"],
+    ["Stereo correlation", m.corr.toFixed(2)],
+    ["Bass in mono", (m.bassMonoRatio>-1?"+":"")+m.bassMonoRatio.toFixed(1)+" dB"]
+  ].map(([k,v])=>`<div class="metric"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+
+  drawChart(m.shape);
+  buildFindings(m);
+}
+
+function drawChart(shape){
+  const cv=$("chart"), ctx=cv.getContext("2d"), W=cv.width, H=cv.height,
+        genre=$("genre").value, ref=REFERENCE_CURVES[genre];
+  const pad={l:70,r:30,t:20,b:46}, allVals=[...shape, ...BANDS.map(b=>ref[b])];
+  const lo=Math.floor(Math.min(...allVals))-2, hi=Math.ceil(Math.max(...allVals))+2;
+  const X=i=>pad.l+(W-pad.l-pad.r)*i/(BANDS.length-1),
+        Y=v=>pad.t+(H-pad.t-pad.b)*(1-(v-lo)/(hi-lo));
+  ctx.clearRect(0,0,W,H);
+  ctx.font="16px 'Segoe UI',sans-serif"; ctx.textAlign="center";
+  ctx.strokeStyle="#222b38"; ctx.fillStyle="#8b97a8";
+  for(let v=lo;v<=hi;v+=3){
+    ctx.beginPath(); ctx.moveTo(pad.l,Y(v)); ctx.lineTo(W-pad.r,Y(v)); ctx.stroke();
+    ctx.fillText(v+" dB", pad.l-14, Y(v)+5); ctx.textAlign="right";
+  }
+  ctx.textAlign="center";
+  const lbl = ["31","62","125","250","500","1k","2k","4k","8k","16k"];
+  BANDS.forEach((f,i)=>ctx.fillText(lbl[i], X(i), H-16));
+  // reference line
+  ctx.strokeStyle="#5b6b80"; ctx.setLineDash([8,6]); ctx.lineWidth=3; ctx.beginPath();
+  BANDS.forEach((f,i)=> i?ctx.lineTo(X(i),Y(ref[f])):ctx.moveTo(X(i),Y(ref[f]))); ctx.stroke();
+  ctx.setLineDash([]);
+  // measured line
+  const grad=ctx.createLinearGradient(0,pad.t,0,H-pad.b);
+  grad.addColorStop(0,"#38d996"); grad.addColorStop(1,"#1f8f61");
+  ctx.strokeStyle=grad; ctx.lineWidth=5; ctx.beginPath();
+  shape.forEach((v,i)=> i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v))); ctx.stroke();
+  shape.forEach((v,i)=>{ ctx.beginPath(); ctx.fillStyle="#38d996"; ctx.arc(X(i),Y(v),6,0,7); ctx.fill(); });
+}
+
+function buildFindings(m){
+  const genre=$("genre").value, ref=REFERENCE_CURVES[genre], F=[];
+  const dev = m.shape.map((v,i)=>v-ref[BANDS[i]]);
+  const name = i=>({31:"sub (20–45 Hz)",62:"low bass (45–90 Hz)",125:"bass/low-mid (90–180 Hz)",
+    250:"low-mids (180–355 Hz)",500:"mids (355–710 Hz)",1000:"upper-mids (0.7–1.4 kHz)",
+    2000:"presence (1.4–2.8 kHz)",4000:"highs (2.8–5.6 kHz)",8000:"air, low (5.6–11 kHz)",16000:"air, high (11–22 kHz)"})[i];
+
+  BANDS.forEach((f,i)=>{
+    const d=dev[i];
+    if(d>3.5) F.push(["bad", `${name(i)} is +${d.toFixed(1)} dB hotter than the ${genre} reference — it will crowd the mix and can pump compressors. Consider cutting 2–4 dB there or re-balancing the parts feeding it.`]);
+    else if(d>2) F.push(["warn", `${name(i)} is +${d.toFixed(1)} dB above reference — slightly heavy. A gentle 1–2 dB cut usually tightens things up.`]);
+    else if(d<-4) F.push(["bad", `${name(i)} is ${d.toFixed(1)} dB under the ${genre} reference — this region is getting lost and the mix may sound thin or dull in that range.`]);
+    else if(d<-2.5) F.push(["warn", `${name(i)} is ${d.toFixed(1)} dB under reference — slightly recessed.`]);
+  });
+
+  if(m.lufs>-10) F.push(["bad", `Loudness ${m.lufs.toFixed(1)} LUFS is very hot. Streaming platforms turn this down, and the normalization kills the loudness advantage while the compression damage stays. Consider mastering closer to −14 LUFS.`]);
+  else if(m.lufs>-12.5) F.push(["warn", `Loudness ${m.lufs.toFixed(1)} LUFS is on the loud side for streaming (target ≈ −14 LUFS).`]);
+  else if(m.lufs<-18) F.push(["warn", `Loudness ${m.lufs.toFixed(1)} LUFS is quiet — fine for a pre-master, but for streaming release aim for roughly −14 LUFS.`]);
+  else F.push(["ok", `Loudness ${m.lufs.toFixed(1)} LUFS sits in a healthy streaming range.`]);
+
+  if(m.peakDb>0) F.push(["bad", `Peak ${m.peakDb.toFixed(1)} dBFS — the file is clipping. Fix this before any other judgment; everything above is measured on clipped audio.`]);
+  else if(m.crest<8) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB suggests heavy limiting/brick-walling. Dynamics (spread ${m.stSpread.toFixed(1)} dB) ${m.stSpread<3?"are very flat — the track may feel fatiguing and lifeless.":"are somewhat compressed."}`]);
+  else if(m.crest>20) F.push(["warn", `Crest factor ${m.crest.toFixed(1)} dB is very dynamic — check that the quiet parts survive on phone speakers and streaming.`]);
+
+  if(m.corr<0.2) F.push(["warn", `Stereo correlation ${m.corr.toFixed(2)} is low — the mix is very wide. Check mono playback (club PAs, phone speakers): parts may vanish.`]);
+  if(m.bassMonoRatio<-3) F.push(["bad", `Bass loses ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — bass elements are cancelling each other out (phase/panning issue). Mono-sum the bass below ~120 Hz.`]);
+  else if(m.bassMonoRatio<-1.5) F.push(["warn", `Bass drops ${Math.abs(m.bassMonoRatio).toFixed(1)} dB in mono — mild cancellation below ~300 Hz.`]);
+
+  if(!F.length) F.push(["ok","No red flags against this reference — the tonal balance, loudness and stereo image look healthy. Trust your ears and move on."]);
+
+  findings.innerHTML = F.map(([lvl,text])=>
+    `<div class="finding ${lvl}"><span class="tag">${lvl==="ok"?"good":lvl}</span><span>${text}</span></div>`).join("");
+}
+
+$("genre").addEventListener("change", ()=>{
+  if(results.style.display==="block"){
+    const last=status.textContent;
+    status.textContent="Re-checking against new reference ...";
+    drawChart(lastShape); buildFindings(lastMetrics);
+    status.textContent=last;
+  }
+});
+let lastShape=null, lastMetrics=null;
+const _origRender = renderResults;
+renderResults = function(m){ lastShape=m.shape; lastMetrics=m; _origRender(m); };
+</script>
+</body>
+</html>
