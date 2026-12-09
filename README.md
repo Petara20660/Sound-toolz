@@ -9,7 +9,7 @@ nothing is uploaded anywhere.
 | File | Tool | What it does |
 |---|---|---|
 | `mixfixer.html` | **MixFixer** (diagnosis + auto-fix) | Analyzes a finished stereo mix and produces a plain-English report: spectral deviations vs. a genre reference curve (16 genres: Pop, Rock & Indie, Metal, EDM, Techno, Deep & Progressive House, Drum & Bass / Dubstep, Hip-Hop / Trap, R&B / Soul, Afrobeat, Latin / Reggaeton, Disco & Funk, Acoustic / Jazz, Country / Folk, Classical / Cinematic, Lo-fi / Chillhop), approximate integrated LUFS, peak, crest factor, short-term dynamics, stereo correlation and bass mono-compatibility. **Apply Auto-Fix** renders a corrected version (2-pass corrective EQ built from the findings + loudness trim toward −14 LUFS with a soft limiter), A/B-able against the original in sync, with a before/after spectrum overlay and WAV export. |
-| `genre-snapshot.html` | **Genre Snapshot** (A/B) | Renders the same mix through three instant mastering styles — **A Streaming Pop**, **B Club Loud**, **C Vinyl Safe** — and lets you A/B them while playing (position stays in sync when you switch). Each snapshot shows approximate LUFS and can be exported as WAV. |
+| `genre-snapshot.html` | **Genre Snapshot** (A/B) | Renders the same mix through three instant mastering styles — **A Streaming Pop**, **B Club Loud**, **C Vinyl Safe** — and lets you A/B them while playing (position stays in sync when you switch). A **genre flavor** selector (16 genres, matching MixFixer's list) applies a per-genre EQ tilt to all three snapshots; changing it re-renders instantly. Each snapshot shows approximate LUFS and can be exported as WAV. |
 
 ## Embedding on your site
 

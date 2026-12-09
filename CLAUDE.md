@@ -17,7 +17,7 @@ Two standalone single-file web tools. No build step, no dependencies, no server.
 3. `<script>` part 1 — **Portable DSP module** (`makeBiquad`, `fft`, `compress`, `softClip`, `bassMono`, `measureLoudness`). Do not restructure this when doing UI work; it is meant to port 1:1 to C++/JUCE later.
 4. `<script>` part 2 — data + UI logic:
    - `mixfixer.html`: `BANDS`, `REFERENCE_CURVES` (genre reference data), analysis pipeline, `buildFindings` (the plain-English report text + thresholds), `drawChart`
-   - `genre-snapshot.html`: `PROFILES` (processing chains as data), render pipeline, player logic
+   - `genre-snapshot.html`: `PROFILES` (processing chains as data) + `GENRE_TILTS` (per-genre EQ tilts as data, prepended to every profile), render pipeline, player logic
 
 ## Rules
 

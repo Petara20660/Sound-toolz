@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Genre Snapshot — Hear your mix in three mastering styles</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='%230e1116' stroke='%232a3342' stroke-width='2'/%3E%3Cpath d='M10 32h8l4-7 4 10 3-6h5l4-14 6 28 5-11h5' fill='none' stroke='%2338d996' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
   :root{
     --bg:#0e1116; --panel:#161b23; --panel2:#1d242e; --line:#2a3342;
@@ -12,8 +13,12 @@
   *{box-sizing:border-box;margin:0;padding:0}
   body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,-apple-system,sans-serif;min-height:100vh;padding:32px 16px}
   .wrap{max-width:960px;margin:0 auto}
-  h1{font-size:26px;letter-spacing:.5px}
+  h1{font-size:26px;letter-spacing:.5px;display:flex;align-items:center;gap:12px}
   h1 span{color:var(--accent)}
+  .grow{display:flex;gap:14px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+  .grow label{font-size:13px;color:var(--muted)}
+  .grow select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 10px;font-size:13px;cursor:pointer}
+  .grow select:focus{outline:none;border-color:var(--accent)}
   .sub{color:var(--muted);margin:8px 0 24px;font-size:14px}
   .privacy{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:4px 12px;font-size:12px;color:var(--accent);margin-bottom:20px}
   .drop{border:2px dashed var(--line);border-radius:14px;background:var(--panel);padding:48px 24px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
@@ -46,9 +51,56 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Genre <span>Snapshot</span></h1>
+  <h1>
+    <svg class="mark" viewBox="0 0 120 120" width="44" height="44" aria-hidden="true">
+      <defs>
+        <linearGradient id="gsm-badge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#1d242e"/><stop offset="1" stop-color="#0e1116"/>
+        </linearGradient>
+        <linearGradient id="gsm-wave" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#38d996"/><stop offset="0.6" stop-color="#38d996"/><stop offset="1" stop-color="#f0b429"/>
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="112" height="112" rx="26" fill="url(#gsm-badge)" stroke="#2a3342" stroke-width="3"/>
+      <path d="M 18 60 H 34 L 41 47 L 48 68 L 54 55 H 64 L 73 30 L 84 90 L 93 60 H 102"
+            fill="none" stroke="url(#gsm-wave)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="18" cy="60" r="4.5" fill="#38d996"/>
+    </svg>
+    Genre <span>Snapshot</span>
+  </h1>
   <div class="sub">Drop in your finished mix and instantly A/B three mastering styles — hear which direction fits before you pay for a master or commit to one.</div>
   <div class="privacy">&#128274; 100% in your browser — your audio never leaves your device</div>
+
+  <div class="grow">
+    <label for="genre">Genre flavor (EQ tilt applied to all three snapshots):</label>
+    <select id="genre">
+      <option value="neutral">Neutral (no tilt)</option>
+      <optgroup label="Pop / Rock">
+        <option value="pop">Pop</option>
+        <option value="rock">Rock &amp; Indie</option>
+        <option value="metal">Metal / Hard Rock</option>
+      </optgroup>
+      <optgroup label="Electronic / Dance">
+        <option value="edm">EDM / Dance</option>
+        <option value="techno">Techno (125–140 BPM)</option>
+        <option value="deephouse">Deep &amp; Progressive House</option>
+        <option value="dnb">Drum &amp; Bass / Dubstep</option>
+      </optgroup>
+      <optgroup label="Urban / Groove">
+        <option value="hiphop">Hip-Hop / Trap</option>
+        <option value="rnb">R&amp;B / Soul</option>
+        <option value="afrobeat">Afrobeat / Afrobeats</option>
+        <option value="latin">Latin / Reggaeton</option>
+        <option value="disco">Disco &amp; Funk</option>
+      </optgroup>
+      <optgroup label="Organic / Other">
+        <option value="acoustic">Acoustic / Jazz</option>
+        <option value="folk">Country / Folk</option>
+        <option value="classical">Classical / Cinematic</option>
+        <option value="lofi">Lo-fi / Chillhop</option>
+      </optgroup>
+    </select>
+  </div>
 
   <div class="drop" id="drop">
     <div class="big">Drop your mix here (WAV / MP3 / FLAC / M4A)</div>
@@ -177,6 +229,25 @@ const PROFILES = [
       ["comp",-22,2.0,50,250,0.8], ["gain",0.5] ] }
 ];
 
+/* ================= Genre flavor tilts (pure data: EQ moves vs a Pop-neutral balance) ================= */
+const GENRE_TILTS = {
+  rock: [ ["lshelf",45,0.707,-1.4], ["peak",62,1.2,-1.4], ["peak",125,1.2,-0.6], ["peak",250,1.2,0.3], ["peak",500,1.2,0.7], ["peak",1000,1.2,0.7], ["peak",2000,1.2,1.1], ["peak",4000,1.2,1.1], ["peak",8000,1.2,0.3], ["hshelf",11000,0.707,-0.6] ],
+  metal: [ ["lshelf",45,0.707,-0.9], ["peak",62,1.2,-0.5], ["peak",125,1.2,-0.5], ["peak",250,1.2,-0.9], ["peak",500,1.2,-0.9], ["peak",1000,1.2,-0.9], ["peak",2000,1.2,0.8], ["peak",4000,1.2,1.7], ["peak",8000,1.2,1.2], ["hshelf",11000,0.707,0.8] ],
+  edm: [ ["lshelf",45,0.707,0.7], ["peak",62,1.2,0.7], ["peak",125,1.2,-0.2], ["peak",250,1.2,-0.6], ["peak",500,1.2,-0.6], ["peak",1000,1.2,-0.6], ["peak",2000,1.2,-0.2], ["peak",4000,1.2,-0.2], ["peak",8000,1.2,0.3], ["hshelf",11000,0.707,0.7] ],
+  techno: [ ["lshelf",45,0.707,1.6], ["peak",62,1.2,1.1], ["peak",125,1.2,-0.6], ["peak",250,1.2,-1.4], ["peak",500,1.2,-1.4], ["peak",1000,1.2,-1.4], ["peak",2000,1.2,-0.1], ["peak",4000,1.2,0.7], ["peak",8000,1.2,0.7], ["hshelf",11000,0.707,0.7] ],
+  deephouse: [ ["lshelf",45,0.707,0.9], ["peak",62,1.2,0.9], ["peak",125,1.2,-0.4], ["peak",250,1.2,-0.4], ["peak",500,1.2,-0.4], ["peak",1000,1.2,-0.4], ["peak",2000,1.2,0], ["peak",4000,1.2,0], ["peak",8000,1.2,0], ["hshelf",11000,0.707,0] ],
+  dnb: [ ["lshelf",45,0.707,1.1], ["peak",62,1.2,1.1], ["peak",125,1.2,-1.4], ["peak",250,1.2,-2.7], ["peak",500,1.2,-1.8], ["peak",1000,1.2,-1], ["peak",2000,1.2,0.7], ["peak",4000,1.2,1.6], ["peak",8000,1.2,1.1], ["hshelf",11000,0.707,1.1] ],
+  hiphop: [ ["lshelf",45,0.707,1.7], ["peak",62,1.2,1.7], ["peak",125,1.2,0], ["peak",250,1.2,0], ["peak",500,1.2,0], ["peak",1000,1.2,0], ["peak",2000,1.2,0], ["peak",4000,1.2,-0.5], ["peak",8000,1.2,-0.9], ["hshelf",11000,0.707,-1.7] ],
+  rnb: [ ["lshelf",45,0.707,0.2], ["peak",62,1.2,0.6], ["peak",125,1.2,-0.7], ["peak",250,1.2,-0.3], ["peak",500,1.2,0.2], ["peak",1000,1.2,0.2], ["peak",2000,1.2,0.6], ["peak",4000,1.2,0.2], ["peak",8000,1.2,-0.3], ["hshelf",11000,0.707,-0.7] ],
+  afrobeat: [ ["lshelf",45,0.707,-2.1], ["peak",62,1.2,-1.3], ["peak",125,1.2,0.4], ["peak",250,1.2,0.9], ["peak",500,1.2,0.4], ["peak",1000,1.2,0.4], ["peak",2000,1.2,0.9], ["peak",4000,1.2,0.9], ["peak",8000,1.2,0], ["hshelf",11000,0.707,-0.4] ],
+  latin: [ ["lshelf",45,0.707,-1.5], ["peak",62,1.2,-0.6], ["peak",125,1.2,0.2], ["peak",250,1.2,0.2], ["peak",500,1.2,-0.2], ["peak",1000,1.2,0.2], ["peak",2000,1.2,0.6], ["peak",4000,1.2,0.6], ["peak",8000,1.2,0.2], ["hshelf",11000,0.707,0.2] ],
+  disco: [ ["lshelf",45,0.707,-3.1], ["peak",62,1.2,-2.3], ["peak",125,1.2,-0.6], ["peak",250,1.2,0.7], ["peak",500,1.2,0.7], ["peak",1000,1.2,0.7], ["peak",2000,1.2,1.1], ["peak",4000,1.2,1.1], ["peak",8000,1.2,0.7], ["hshelf",11000,0.707,0.7] ],
+  acoustic: [ ["lshelf",45,0.707,-4], ["peak",62,1.2,-3.1], ["peak",125,1.2,-0.6], ["peak",250,1.2,1.1], ["peak",500,1.2,2], ["peak",1000,1.2,2], ["peak",2000,1.2,2.4], ["peak",4000,1.2,1.5], ["peak",8000,1.2,0.3], ["hshelf",11000,0.707,-1.4] ],
+  folk: [ ["lshelf",45,0.707,-4.2], ["peak",62,1.2,-3.3], ["peak",125,1.2,-1.2], ["peak",250,1.2,0.9], ["peak",500,1.2,2.2], ["peak",1000,1.2,1.8], ["peak",2000,1.2,2.2], ["peak",4000,1.2,1.8], ["peak",8000,1.2,0.5], ["hshelf",11000,0.707,-0.8] ],
+  classical: [ ["lshelf",45,0.707,-4.4], ["peak",62,1.2,-3.6], ["peak",125,1.2,-0.6], ["peak",250,1.2,1.5], ["peak",500,1.2,2.8], ["peak",1000,1.2,2.4], ["peak",2000,1.2,2.4], ["peak",4000,1.2,1.5], ["peak",8000,1.2,-0.2], ["hshelf",11000,0.707,-1.9] ],
+  lofi: [ ["lshelf",45,0.707,-0.7], ["peak",62,1.2,0.1], ["peak",125,1.2,0.1], ["peak",250,1.2,1], ["peak",500,1.2,1.4], ["peak",1000,1.2,1.4], ["peak",2000,1.2,1.4], ["peak",4000,1.2,0.1], ["peak",8000,1.2,-1.6], ["hshelf",11000,0.707,-3.3] ]
+};
+
 function renderProfile(L, R, sr, profile, onProgress){
   let l = Float32Array.from(L), r = Float32Array.from(R);
   for(let si=0; si<profile.steps.length; si++){
@@ -234,29 +305,45 @@ fileInput.addEventListener("change", ()=>{ if(fileInput.files[0]) load(fileInput
 let ctx=null, srcNode=null, buffers=[null,null,null], versions=[null,null,null],
     active=-1, startedAt=0, offset=0, playing=false, duration=0, renderSeq=0;
 
+let curL=null, curR=null, curSr=0;
+
+function renderAll(L, R, sr){
+  const tilt = GENRE_TILTS[$("genre").value] || [];
+  const gname = $("genre").selectedOptions[0] ? $("genre").selectedOptions[0].text : "";
+  const withTilt = p => ({ name: PROFILES[p].name, steps: tilt.length ? [...tilt, ...PROFILES[p].steps] : PROFILES[p].steps });
+  for(let p=0;p<3;p++){
+    status.textContent = "Rendering snapshot " + "ABC"[p] + (tilt.length ? " (" + gname + " · " : " (") + PROFILES[p].name + ") ...";
+    meterWrap.style.display="block";
+    versions[p] = renderProfile(L, R, sr, withTilt(p),
+      pr => meter.style.width = (25*p + 25*pr) + "%");
+    buffers[p] = ctx.createBuffer(2, L.length, sr);
+    buffers[p].getChannelData(0).set(versions[p].L);
+    buffers[p].getChannelData(1).set(versions[p].R);
+    $("s"+p).textContent = "≈ " + versions[p].lufs.toFixed(1) + " LUFS";
+  }
+  meterWrap.style.display="none";
+}
+
 function load(file){
   status.textContent = "Decoding " + file.name + " ...";
   ctx = ctx || new (window.AudioContext||window.webkitAudioContext)();
   file.arrayBuffer().then(b=>ctx.decodeAudioData(b)).then(buf=>{
     stop();
     duration = buf.duration;
-    const L = buf.getChannelData(0), R = buf.numberOfChannels>1 ? buf.getChannelData(1) : L;
-    for(let p=0;p<3;p++){
-      status.textContent = "Rendering snapshot " + "ABC"[p] + " (" + PROFILES[p].name + ") ...";
-      meterWrap.style.display="block";
-      versions[p] = renderProfile(L, R, buf.sampleRate, PROFILES[p],
-        pr => meter.style.width = (25*p + 25*pr) + "%");
-      buffers[p] = ctx.createBuffer(2, buf.length, buf.sampleRate);
-      buffers[p].getChannelData(0).set(versions[p].L);
-      buffers[p].getChannelData(1).set(versions[p].R);
-      $("s"+p).textContent = "≈ " + versions[p].lufs.toFixed(1) + " LUFS";
-    }
-    meterWrap.style.display="none";
+    curL = buf.getChannelData(0); curR = buf.numberOfChannels>1 ? buf.getChannelData(1) : curL; curSr = buf.sampleRate;
+    renderAll(curL, curR, curSr);
     status.textContent = "Ready — click a snapshot to listen, switch anytime while playing.";
     grid.style.display="grid"; player.style.display="block";
     selectSnap(0);
   }).catch(()=>{ status.textContent="Could not decode that file — try WAV, MP3, FLAC or M4A."; });
 }
+
+document.getElementById("genre").addEventListener("change", ()=>{
+  if(!curL) return;
+  stop();
+  renderAll(curL, curR, curSr);
+  selectSnap(Math.max(0, active));
+});
 
 function stop(){
   if(srcNode){ try{ srcNode.stop(); }catch(e){} srcNode.disconnect(); srcNode=null; }
