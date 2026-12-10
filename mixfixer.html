@@ -200,7 +200,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10j)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10k)</span>
   </div>
 </div>
 
@@ -280,12 +280,15 @@ function measureLoudness(L, R, sr){
 function chunkedRun(n, work, done, alive, kill){
   let i = 0;
   const step = Math.max(131072, Math.floor(n/200));
+  let mc = null;
+  try { if(typeof MessageChannel === "function") mc = new MessageChannel(); } catch(e){}
+  const yieldNext = fn => { if(mc){ mc.port1.onmessage = fn; mc.port2.postMessage(0); } else setTimeout(fn, 0); };
   (function slice(){
     if(alive && !alive()){ if(kill) kill(); return; }
     const t0 = Date.now();
     let i1 = i;
     do { i1 = Math.min(n, i1+step); work(i, i1); i = i1; } while(i < n && Date.now()-t0 < 40);
-    if(i < n) setTimeout(slice, 0); else done();
+    if(i < n) yieldNext(slice); else done();
   })();
 }
 
@@ -377,7 +380,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-10j)");
+console.info("MixFixer build: trim-presets (2026-12-10k)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -867,33 +870,27 @@ function finishFast(gen, intensity){
   intensity = (intensity===undefined || intensity===null) ? st.intensity : intensity;
   const n = eqL.length;
   const endFast = () => { fastBusy = false; $("fixspin").classList.remove("on"); setTimeout(pumpFast, 0); };
-  let L, R;
-  if(intensity >= 0.995 || !eqOrigL){
-    L = Float32Array.from(eqL); R = Float32Array.from(eqR);
-    afterBlend();
-  } else {
-    L = new Float32Array(n); R = new Float32Array(n);
-    const ik = 1 - intensity;
-    chunkedRun(n, (i0,i1)=>{
-      for(let i=i0;i<i1;i++){
-        L[i] = eqOrigL[i]*ik + eqL[i]*intensity;
-        R[i] = eqOrigR[i]*ik + eqR[i]*intensity;
-      }
-    }, ()=>{ if(gen !== renderGen) return endFast(); afterBlend(); }, ()=>gen===renderGen, endFast);
-  }
+  const origLoud = lastMetrics.lufs;
 
-  function afterBlend(){
-    if(gen !== renderGen) return endFast();
-    finish();
-  }
+  // strength scales the loudness correction linearly: 0% = untouched original,
+  // 100% = the cached full correction toward -14 LUFS. No re-measurement here.
+  const g = intensity * (typeof eqGainFull === "number" ? eqGainFull : 0);
+  const gg = Math.abs(g) > 0.05 ? Math.pow(10, g/20) : 1;
+  // tone trims (user-controlled) are applied AFTER the loudness normalization
+  // so they do exactly what the label says; a peak-safety pass follows
+  const trim = [];
+  if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 100, 0.707, st.bass]);
+  if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
 
-  function finish(){
-    const origLoud = lastMetrics.lufs;
-    // safety net: the render must be finite (engine glitch / corrupt data that
-    // slipped through). Fall back to the plain full-strength render, then to
-    // the original level - the user must always hear audio from the Fixed button.
-    const badAudio = a => { for(let i=0;i<a.length;i+=8191) if(!isFinite(a[i])) return true; return false; };
-    let src = 0; // 0 = blend, 1 = full-strength render, 2 = original level
+  const doBlend = !(intensity >= 0.995 || !eqOrigL);
+  const ik = doBlend ? 1 - intensity : 0;
+
+  // safety net: the render must be finite (engine glitch / corrupt data that
+  // slipped through). Fall back to the plain full-strength render, then to
+  // the original level - the user must always hear audio from the Fixed button.
+  const badAudio = a => { for(let i=0;i<a.length;i+=8191) if(!isFinite(a[i])) return true; return false; };
+  let src = 0; // 0 = blend, 1 = full-strength render, 2 = original level
+  function guardRender(){
     if(badAudio(L) || badAudio(R)){
       src = 1; L = Float32Array.from(eqL); R = Float32Array.from(eqR);
       if(badAudio(L) || badAudio(R)){
@@ -902,98 +899,112 @@ function finishFast(gen, intensity){
       console.warn("MixFixer: fix render was non-finite - fell back to level", src,
         "| intensity:", intensity, "| origLoud:", origLoud);
     }
-    // strength scales the loudness correction linearly: 0% = untouched original,
-    // 100% = the cached full correction toward -14 LUFS. No re-measurement here.
-    const g = intensity * (typeof eqGainFull === "number" ? eqGainFull : 0);
-    // tone trims (user-controlled) are applied AFTER the loudness normalization
-    // so they do exactly what the label says; a peak-safety pass follows
-    const trim = [];
-    if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 100, 0.707, st.bass]);
-    if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
+  }
 
-    function trimStage(){
-      if(gen !== renderGen) return endFast();
-      let ti = 0;
-      (function nextTrim(){
-        if(gen !== renderGen) return endFast();
-        if(ti >= trim.length) return peakStage();
-        const [kind,a,b,c] = trim[ti];
-        const fl = makeBiquad(kind==="lshelf" ? "lowshelf" : "highshelf", a, b, c, sr);
-        const b0=fl.b0,b1=fl.b1,b2=fl.b2,a1=fl.a1,a2=fl.a2;
-        let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
-        chunkedRun(n, (i0,i1)=>{
-          for(let i=i0;i<i1;i++){
-            const x=L[i], y=b0*x+b1*lx1+b2*lx2-a1*ly1-a2*ly2;
-            lx2=lx1; lx1=x; ly2=ly1; ly1=y; L[i]=y;
-            const u=R[i], v=b0*u+b1*rx1+b2*rx2-a1*ry1-a2*ry2;
-            rx2=rx1; rx1=u; ry2=ry1; ry1=v; R[i]=v;
-          }
-        }, ()=>{ ti++; setTimeout(nextTrim, 0); }, ()=>gen===renderGen, endFast);
-      })();
+  let L, R, peak = 0;
+
+  if(intensity < 0.005 && !trim.length && gg === 1){
+    // 0% strength with no trims: sample-exact untouched original, no render
+    L = Float32Array.from(eqOrigL || eqL); R = Float32Array.from(eqOrigR || eqR);
+    guardRender();
+    afterGain();
+    return;
+  }
+
+  L = new Float32Array(n); R = new Float32Array(n);
+
+  // pass 1 (pointwise): blend + loudness gain + inline soft-limit (+ peak if no trims follow)
+  chunkedRun(n, (i0,i1)=>{
+    for(let i=i0;i<i1;i++){
+      let l = doBlend ? eqOrigL[i]*ik + eqL[i]*intensity : eqL[i];
+      let r = doBlend ? eqOrigR[i]*ik + eqR[i]*intensity : eqR[i];
+      if(gg !== 1){ l *= gg; r *= gg; }
+      if(l > 0.9 || l < -0.9) l = softLimit(l);
+      if(r > 0.9 || r < -0.9) r = softLimit(r);
+      if(!trim.length){ const a = l<0?-l:l, b = r<0?-r:r; if(a>peak) peak=a; if(b>peak) peak=b; }
+      L[i]=l; R[i]=r;
     }
+  }, ()=>{
+    if(gen !== renderGen) return endFast();
+    if(trim.length) trimStage(); else afterPeak();
+  }, ()=>gen===renderGen, endFast);
 
-    function peakStage(){
+  // pass 2 (IIR): both trims in one fused pass, peak tracked inline
+  function trimStage(){
+    if(gen !== renderGen) return endFast();
+    const t1 = trim[0], t2 = trim[1];
+    const f1 = makeBiquad(t1[0]==="lshelf" ? "lowshelf" : "highshelf", t1[1], t1[2], t1[3], sr);
+    const f2 = t2 ? makeBiquad(t2[0]==="lshelf" ? "lowshelf" : "highshelf", t2[1], t2[2], t2[3], sr) : null;
+    let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
+    let mx1=0,mx2=0,my1=0,my2=0, nx1=0,nx2=0,ny1=0,ny2=0;
+    chunkedRun(n, (i0,i1)=>{
+      for(let i=i0;i<i1;i++){
+        const x=L[i];
+        let y=f1.b0*x+f1.b1*lx1+f1.b2*lx2-f1.a1*ly1-f1.a2*ly2;
+        lx2=lx1; lx1=x; ly2=ly1; ly1=y;
+        if(f2){ const z=f2.b0*y+f2.b1*mx1+f2.b2*mx2-f2.a1*my1-f2.a2*my2; mx2=mx1; mx1=y; my2=my1; my1=z; y=z; }
+        L[i]=y; const a=y<0?-y:y; if(a>peak) peak=a;
+        const u=R[i];
+        let v=f1.b0*u+f1.b1*rx1+f1.b2*rx2-f1.a1*ry1-f1.a2*ry2;
+        rx2=rx1; rx1=u; ry2=ry1; ry1=v;
+        if(f2){ const w=f2.b0*v+f2.b1*nx1+f2.b2*nx2-f2.a1*ny1-f2.a2*ny2; nx2=nx1; nx1=v; ny2=ny1; ny1=w; v=w; }
+        R[i]=v; const b=v<0?-v:v; if(b>peak) peak=b;
+      }
+    }, ()=>{
       if(gen !== renderGen) return endFast();
-      let peak = 0;
+      afterPeak();
+    }, ()=>gen===renderGen, endFast);
+  }
+
+  // pass 3 (only when needed): soft-limit the few samples that actually peak
+  function afterPeak(){
+    if(gen !== renderGen) return endFast();
+    if(peak > 0.98){
       chunkedRun(n, (i0,i1)=>{
-        for(let i=i0;i<i1;i++){ const a=Math.abs(L[i]), b=Math.abs(R[i]); if(a>peak) peak=a; if(b>peak) peak=b; }
-      }, ()=>{
-        if(gen !== renderGen) return endFast();
-        applyFinal(peak > 0.98 ? 0 : 1);
-      }, ()=>gen===renderGen, endFast);
-    }
+        for(let i=i0;i<i1;i++){
+          const x=L[i]; L[i]=(x>0.9||x<-0.9)?softLimit(x):x;
+          const y=R[i]; R[i]=(y>0.9||y<-0.9)?softLimit(y):y;
+        }
+      }, ()=>{ if(gen !== renderGen) return endFast(); guardRender(); afterGain(); }, ()=>gen===renderGen, endFast);
+    } else { guardRender(); afterGain(); }
+  }
 
-    function applyFinal(dg){
-      if(dg < 1){
-        // soft-limit only the samples that actually peak, so a trim boost keeps
-        // its emphasis instead of being cancelled by a uniform scale-down
-        chunkedRun(n, (i0,i1)=>{ for(let i=i0;i<i1;i++){ L[i]=softLimit(L[i]); R[i]=softLimit(R[i]); } },
-          ()=>{ if(gen !== renderGen) return endFast(); afterGain(); }, ()=>gen===renderGen, endFast);
-      } else afterGain();
-    }
-
-    const afterGain = () => {
-  const sEff = (src===0) ? intensity : 1;
-  const pO = (origLoud > -55) ? Math.pow(10, origLoud/10) : 0;
-  const pE = (typeof eqLufs === "number" && eqLufs > -55) ? Math.pow(10, eqLufs/10) : pO;
-  const pMix = (src===2) ? pO : pE;
-  const lufsF = 10*Math.log10(Math.max((1-sEff)*(1-sEff)*pO + sEff*sEff*pMix, 1e-12)) + g;
-  const buf = audioCtx.createBuffer(2, L.length, sr);
-  buf.getChannelData(0).set(L); buf.getChannelData(1).set(R);
-  FIX = { L, R, sr, buffer: buf, lufs: lufsF, shape: (FIX && FIX.shape) || lastMetrics.shape, gainDb: g, bands: eqBands, intensity };
-  meterWrap.style.display="none"; meter.style.width="0";
-  status.textContent = "Fixed version ready — A/B it below (switching keeps the position).";
-  $("applyfix").disabled = false; $("fixspin").classList.remove("on");
-  $("fixrow").style.display="none"; $("fixpanel").style.display="block";
-  $("legendFixed").style.display="inline";
-  drawChart(lastShape, FIX.shape);
-  const trims = [];
-  if(Math.abs(st.bass) > 0.05) trims.push("bass "+(st.bass>0?"+":"")+st.bass.toFixed(1)+" dB");
-  if(Math.abs(st.treble) > 0.05) trims.push("treble "+(st.treble>0?"+":"")+st.treble.toFixed(1)+" dB");
-  $("fixstat").innerHTML =
-    `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) · ` +
-    `${eqBands} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength · ` +
-    `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward −14 LUFS" : (intensity<0.005 ? "0% = original level" : "no loudness trim needed")}` +
-    (trims.length ? " · your trim (applied after loudness normalization): "+trims.join(", ") : "") +
-    (src===2 ? " · <b>fix render failed</b> - original level used" : src===1 ? " · blend fallback" : " · render: blend") + ".";
-  endFast();
-  selectAB(1);
-  // refresh the before/after spectrum overlay in the background
-  setTimeout(()=>{
-    if(gen !== renderGen) return;
-    computeBandShape(L, R, sr, L.length, null, shapeF=>{
-      if(gen !== renderGen || !FIX) return;
-      FIX.shape = shapeF || FIX.shape;
-      drawChart(lastShape, FIX.shape);
-    });
-  }, 30);
-    };
-    if(src===0 && intensity < 0.005 && !trim.length){ afterGain(); return; }
-    if(Math.abs(g) > 0.05){
-      const gg = Math.pow(10, g/20);
-      chunkedRun(n, (i0,i1)=>{ for(let i=i0;i<i1;i++){ L[i]=softLimit(L[i]*gg); R[i]=softLimit(R[i]*gg); } },
-        ()=>{ if(gen !== renderGen) return endFast(); trimStage(); }, ()=>gen===renderGen, endFast);
-    } else trimStage();
+  function afterGain(){
+    const sEff = (src===0) ? intensity : 1;
+    const pO = (origLoud > -55) ? Math.pow(10, origLoud/10) : 0;
+    const pE = (typeof eqLufs === "number" && eqLufs > -55) ? Math.pow(10, eqLufs/10) : pO;
+    const pMix = (src===2) ? pO : pE;
+    const lufsF = 10*Math.log10(Math.max((1-sEff)*(1-sEff)*pO + sEff*sEff*pMix, 1e-12)) + g;
+    const buf = audioCtx.createBuffer(2, L.length, sr);
+    buf.getChannelData(0).set(L); buf.getChannelData(1).set(R);
+    FIX = { L, R, sr, buffer: buf, lufs: lufsF, shape: (FIX && FIX.shape) || lastMetrics.shape, gainDb: g, bands: eqBands, intensity };
+    meterWrap.style.display="none"; meter.style.width="0";
+    status.textContent = "Fixed version ready \u2014 A/B it below (switching keeps the position).";
+    $("applyfix").disabled = false; $("fixspin").classList.remove("on");
+    $("fixrow").style.display="none"; $("fixpanel").style.display="block";
+    $("legendFixed").style.display="inline";
+    drawChart(lastShape, FIX.shape);
+    const trims = [];
+    if(Math.abs(st.bass) > 0.05) trims.push("bass "+(st.bass>0?"+":"")+st.bass.toFixed(1)+" dB");
+    if(Math.abs(st.treble) > 0.05) trims.push("treble "+(st.treble>0?"+":"")+st.treble.toFixed(1)+" dB");
+    $("fixstat").innerHTML =
+      `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) \u00b7 ` +
+      `${eqBands} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength \u00b7 ` +
+      `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward \u221214 LUFS" : (intensity<0.005 ? "0% = original level" : "no loudness trim needed")}` +
+      (trims.length ? " \u00b7 your trim (applied after loudness normalization): "+trims.join(", ") : "") +
+      (src===2 ? " \u00b7 <b>fix render failed</b> - original level used" : src===1 ? " \u00b7 blend fallback" : " \u00b7 render: blend") + ".";
+    endFast();
+    selectAB(1);
+    // refresh the before/after spectrum overlay in the background; skip when the
+    // user is still moving sliders - the next settled render schedules its own
+    setTimeout(()=>{
+      if(gen !== renderGen || fastBusy || pendingFast) return;
+      computeBandShape(L, R, sr, L.length, null, shapeF=>{
+        if(gen !== renderGen || !FIX) return;
+        FIX.shape = shapeF || FIX.shape;
+        drawChart(lastShape, FIX.shape);
+      });
+    }, 600);
   }
 }
 
