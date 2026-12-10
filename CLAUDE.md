@@ -1,11 +1,12 @@
 # CLAUDE.md — How to work on this project
 
-Three standalone single-file web tools. No build step, no dependencies, no server.
+Three standalone single-file web tools plus the MixMender landing page (index.html). No build step, no dependencies, no server.
 
 ## Files
 
 | File | Purpose |
 |---|---|
+| `index.html` | **MixMender** landing page: hero, 3 tool cards (relative links), how-it-works steps, demo video (media/mixfixer-demo.mp4), FAQ; same CSS variables as the tools |
 | `mixfixer.html` | Mix diagnosis: spectral analysis vs. genre reference, loudness/dynamics metrics (incl. `subDb` sub-<40 Hz share), windowed stereo-correlation chart (`drawCorrChart`), plain-English findings that adapt to the **Release target** select (`vtarget`: any / streaming / club / vinyl) |
 | `genre-snapshot.html` | Renders a mix through 3 mastering styles (A/B/C) with synced A/B playback and WAV export |
 | `ref-match.html` | **Ref Match**: drop your mix + any reference track → measures the tonal difference (10-band shapes for both, LUFS, `loudGainDb` = clamp(refLufs − mixLufs, −12, +6)), plain-English findings, then **Build Match** renders a single-pass corrective EQ (per-band delta = ref − mix, ×0.8, capped ±6 dB, HF softened; `buildMatchSteps` → `renderMatch` per-step setTimeout chain, cached in matchL/matchR with originals in matchOrigL/matchOrigR) and A/B playback with waveform seek |
