@@ -58,6 +58,11 @@
   .fixhint{font-size:12px;color:var(--muted);max-width:520px;line-height:1.5}
   .fixpanel{margin-top:16px;display:none}
   .prow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .tryrow{margin:12px 0 0;text-align:center;color:var(--muted);font-size:13px}
+  .tryrow button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 16px;font-size:13px;cursor:pointer;margin-left:8px}
+  .tryrow button:hover{border-color:var(--accent)}
+  .chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted);cursor:pointer;user-select:none}
+  .chk input{cursor:pointer}
   .pbtn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer}
   .pbtn:hover{border-color:var(--accent)}
   .abtn{background:var(--panel2);color:var(--text);border:2px solid var(--line);border-radius:10px;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer}
@@ -107,6 +112,7 @@
     <div class="small">or click to choose a file &middot; stereo mixdown, up to ~10 minutes</div>
   </div>
   <input type="file" id="file" accept="audio/*" hidden>
+  <div class="tryrow">No file handy?<button id="demo">Try a demo track</button></div>
 
   <div class="row">
     <label for="genre">Reference genre:</label>
@@ -154,6 +160,7 @@
       <span><span class="dot" style="background:#5b6b80"></span>Genre reference</span>
       <span><span class="dot" style="background:#38d996"></span>Your mix</span>
       <span id="legendFixed" style="display:none"><span class="dot" style="background:#f0b429"></span>Auto-Fix result</span>
+      <span id="legendTarget" style="display:none"><span class="dot" style="background:transparent;border:2px dashed #f0b429"></span><span id="legendTargetTxt">Target</span></span>
     </div>
     <canvas id="corrChart" width="1800" height="300" style="aspect-ratio:1800/300"></canvas>
     <div class="legend">
@@ -170,6 +177,7 @@
       <div class="prow">
         <button class="abtn" id="abOrig">Original</button>
         <button class="abtn active" id="abFixed">Fixed</button>
+        <label class="chk"><input type="checkbox" id="eqLoud"> Equal loudness</label>
         <button class="pbtn" id="play">&#9654; Play</button>
         <div class="seek" id="seek"><canvas id="waveform" width="1200" height="36"></canvas></div>
         <div class="time" id="time">0:00 / 0:00</div>
@@ -192,7 +200,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10i)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10j)</span>
   </div>
 </div>
 
@@ -369,7 +377,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-10i)");
+console.info("MixFixer build: trim-presets (2026-12-10j)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -378,6 +386,55 @@ drop.addEventListener("click", ()=>fileInput.click());
 ["dragleave","drop"].forEach(e=>drop.addEventListener(e, ev=>{ev.preventDefault();drop.classList.remove("over");}));
 drop.addEventListener("drop", ev=>{ const f=ev.dataTransfer.files[0]; if(f) load(f); });
 fileInput.addEventListener("change", ()=>{ if(fileInput.files[0]) load(fileInput.files[0]); });
+
+/* Window-wide drag & drop: dropping anywhere on the page loads the file */
+["dragover","dragenter"].forEach(ev=>window.addEventListener(ev, e=>e.preventDefault()));
+window.addEventListener("drop", e=>{
+  if(e.defaultPrevented) return;
+  e.preventDefault();
+  const f = e.dataTransfer && e.dataTransfer.files[0];
+  if(f) load(f);
+});
+
+/* Synthesized demo track: 12 s, 100 BPM, deliberately dark mix so findings appear */
+function synthDemo(ac, bassDb, airDb){
+  const sr = 44100, len = sr*12, buf = ac.createBuffer(2, len, sr),
+        L = buf.getChannelData(0), R = buf.getChannelData(1),
+        beat = 0.6,
+        chords = [[110,130.81,164.81],[87.31,110,130.81],[130.81,164.81,196],[98,123.47,146.83]],
+        bassGain = Math.pow(10, bassDb/20), airGain = Math.pow(10, airDb/20);
+  let seed = 12345, lp = 0, peak = 0;
+  const rnd = () => { seed = (seed*1103515245+12345)&0x7fffffff; return (seed/0x7fffffff)*2-1; };
+  for(let i=0;i<len;i++){
+    const t = i/sr, bi = Math.floor(t/beat), ph = (t/beat)%1,
+          ch = chords[Math.floor(bi/4)%4], barPh = (t/(beat*4))%1,
+          padAmp = 0.05*Math.min(1, barPh*6+0.15);
+    let l=0, r=0;
+    for(let k=0;k<ch.length;k++){
+      const f = ch[k], s = Math.sin(2*Math.PI*f*t)+0.5*Math.sin(4*Math.PI*f*t)+0.22*Math.sin(6*Math.PI*f*t);
+      l += s*padAmp*(1+k*0.001); r += s*padAmp*(1-k*0.001);
+    }
+    const bass = Math.sin(2*Math.PI*(ch[0]/2)*t)*0.35*Math.pow(Math.max(0,1-ph/0.85),1.4)*bassGain;
+    const kick = ph<0.3 ? Math.sin(2*Math.PI*52*t)*0.55*Math.exp(-ph*12) : 0;
+    const hatEnv = ph>0.5 ? Math.exp(-(ph-0.5)*16) : 0;
+    lp = lp*0.55 + (rnd()*hatEnv*0.5)*0.45;
+    const hat = lp*airGain;
+    l = Math.tanh((l+bass+kick+hat)*0.9);
+    r = Math.tanh((r+bass*0.96+kick+hat*1.04)*0.9);
+    L[i]=l; R[i]=r;
+    const al=Math.abs(l), ar=Math.abs(r);
+    if(al>peak) peak=al; if(ar>peak) peak=ar;
+  }
+  const g = peak>0 ? 0.9/peak : 1;
+  for(let i=0;i<len;i++){ L[i]*=g; R[i]*=g; }
+  return buf;
+}
+$("demo").addEventListener("click", ()=>{
+  status.textContent = "Synthesizing demo track ...";
+  audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+  status.textContent = "Demo track loaded \u2014 analyzing ...";
+  analyze(synthDemo(audioCtx, 6, -6));
+});
 
 let audioCtx=null;
 function load(file){
@@ -524,10 +581,20 @@ function renderResults(m){
   buildFindings(m);
 }
 
+/* Release-target tilt applied on top of the genre reference for the chart overlay */
+const TILT = { club:[1.5,1.5,1,0,0,0,0,0,0,-1], vinyl:[-3,-1.5,0,0,0,0,0,0,0,0] };
 function drawChart(shape, fixed){
   const cv=$("chart"), ctx=cv.getContext("2d"), W=cv.width, H=cv.height,
-        genre=$("genre").value, ref=REFERENCE_CURVES[genre];
+        genre=$("genre").value, ref=REFERENCE_CURVES[genre],
+        vt=$("vtarget") ? $("vtarget").value : "any",
+        tref = (vt==="club"||vt==="vinyl") ? BANDS.map((b,i)=>ref[b]+TILT[vt][i]) : null;
+  const lt=$("legendTarget");
+  if(lt){
+    lt.style.display = tref ? "inline" : "none";
+    if(tref) $("legendTargetTxt").textContent = "Target ("+vt+")";
+  }
   const allVals=[...shape, ...BANDS.map(b=>ref[b])];
+  if(tref) allVals.push(...tref);
   if(fixed) allVals.push(...fixed);
   const pad={l:70,r:30,t:20,b:46};
   const lo=Math.floor(Math.min(...allVals))-2, hi=Math.ceil(Math.max(...allVals))+2;
@@ -547,6 +614,12 @@ function drawChart(shape, fixed){
   ctx.strokeStyle="#5b6b80"; ctx.setLineDash([8,6]); ctx.lineWidth=3; ctx.beginPath();
   BANDS.forEach((f,i)=> i?ctx.lineTo(X(i),Y(ref[f])):ctx.moveTo(X(i),Y(ref[f]))); ctx.stroke();
   ctx.setLineDash([]);
+  // release-target curve (club/vinyl only)
+  if(tref){
+    ctx.strokeStyle="#f0b429"; ctx.setLineDash([3,5]); ctx.lineWidth=3; ctx.beginPath();
+    tref.forEach((v,i)=> i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v))); ctx.stroke();
+    ctx.setLineDash([]);
+  }
   // measured line
   const grad=ctx.createLinearGradient(0,pad.t,0,H-pad.b);
   grad.addColorStop(0,"#38d996"); grad.addColorStop(1,"#1f8f61");
@@ -952,13 +1025,26 @@ function selectAB(i){
   const was = playing; stop();
   if(was) play();
 }
+let cmpGain=null;
+function updateCmpGain(){
+  if(!cmpGain || !audioCtx) return;
+  const db = ($("eqLoud") && $("eqLoud").checked && FIX && lastMetrics
+              && isFinite(lastMetrics.lufs) && isFinite(FIX.lufs))
+    ? Math.max(-24, Math.min(24, lastMetrics.lufs - FIX.lufs)) : 0;
+  const g = Math.pow(10, db/20);
+  if(cmpGain.gain.setTargetAtTime) cmpGain.gain.setTargetAtTime(g, audioCtx.currentTime, 0.03);
+  else cmpGain.gain.value = g;
+}
 function play(){
   const b = bufferFor(activeAB); if(!b) return;
   if(audioCtx.state==="suspended") audioCtx.resume();
   stop(); if(!isFinite(offset)) offset = 0;
   offset = clampOffset(offset);
   srcNode = audioCtx.createBufferSource();
-  srcNode.buffer = b; srcNode.connect(audioCtx.destination);
+  cmpGain = cmpGain || audioCtx.createGain();
+  cmpGain.connect(audioCtx.destination);
+  srcNode.buffer = b; srcNode.connect(cmpGain);
+  updateCmpGain();
   srcNode.start(0, offset);
   startedAt = audioCtx.currentTime - offset; playing = true;
   $("play").innerHTML="&#9646;&#9646; Pause";
@@ -1036,6 +1122,7 @@ $("trebleTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer
 $("play").addEventListener("click", ()=> playing ? pause() : play());
 $("abOrig").addEventListener("click", ()=>selectAB(0));
 $("abFixed").addEventListener("click", ()=>selectAB(1));
+$("eqLoud").addEventListener("change", updateCmpGain);
 let seeking=false;
 const seekFrac = e => {
   const r = $("seek").getBoundingClientRect();
@@ -1157,6 +1244,7 @@ $("findings").addEventListener("click", ev=>{
 $("vtarget").addEventListener("change", ()=>{
   if(results.style.display!=="block" || !lastMetrics) return;
   buildFindings(lastMetrics);
+  if(lastShape) drawChart(lastShape, FIX && FIX.shape);
   status.textContent="Release target changed — findings updated.";
 });
 

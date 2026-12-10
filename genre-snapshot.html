@@ -17,6 +17,9 @@
   h1 .word span{color:var(--accent)}
   .brand{display:inline-flex;flex-direction:column;align-items:center;width:max-content}
   .tagline{font-size:11px;letter-spacing:2.6px;color:var(--muted);margin:2px 0 10px;text-align:center}
+  .tryrow{margin:12px 0 0;text-align:center;color:var(--muted);font-size:13px}
+  .tryrow button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 16px;font-size:13px;cursor:pointer;margin-left:8px}
+  .tryrow button:hover{border-color:var(--accent)}
   .home{display:inline-block;font-size:12px;color:var(--muted);text-decoration:none;margin-bottom:14px}
   .home:hover{color:var(--accent)}
   .grow{display:flex;gap:14px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
@@ -115,6 +118,7 @@
     <div class="small">or click to choose a file &middot; stereo mixdown, up to ~5 minutes</div>
   </div>
   <input type="file" id="file" accept="audio/*" hidden>
+  <div class="tryrow">No file handy?<button id="demo">Try a demo track</button></div>
   <div class="status" id="status"></div>
   <div class="meter" id="meterWrap"><i id="meter"></i></div>
 
@@ -332,18 +336,71 @@ function renderAll(L, R, sr){
   meterWrap.style.display="none";
 }
 
+/* Window-wide drag & drop: dropping anywhere on the page loads the file */
+["dragover","dragenter"].forEach(ev=>window.addEventListener(ev, e=>e.preventDefault()));
+window.addEventListener("drop", e=>{
+  if(e.defaultPrevented) return;
+  e.preventDefault();
+  const f = e.dataTransfer && e.dataTransfer.files[0];
+  if(f) load(f);
+});
+
+/* Synthesized demo track: 12 s, 100 BPM, deliberately dark mix so snapshots differ audibly */
+function synthDemo(ac, bassDb, airDb){
+  const sr = 44100, len = sr*12, buf = ac.createBuffer(2, len, sr),
+        L = buf.getChannelData(0), R = buf.getChannelData(1),
+        beat = 0.6,
+        chords = [[110,130.81,164.81],[87.31,110,130.81],[130.81,164.81,196],[98,123.47,146.83]],
+        bassGain = Math.pow(10, bassDb/20), airGain = Math.pow(10, airDb/20);
+  let seed = 12345, lp = 0, peak = 0;
+  const rnd = () => { seed = (seed*1103515245+12345)&0x7fffffff; return (seed/0x7fffffff)*2-1; };
+  for(let i=0;i<len;i++){
+    const t = i/sr, bi = Math.floor(t/beat), ph = (t/beat)%1,
+          ch = chords[Math.floor(bi/4)%4], barPh = (t/(beat*4))%1,
+          padAmp = 0.05*Math.min(1, barPh*6+0.15);
+    let l=0, r=0;
+    for(let k=0;k<ch.length;k++){
+      const f = ch[k], s = Math.sin(2*Math.PI*f*t)+0.5*Math.sin(4*Math.PI*f*t)+0.22*Math.sin(6*Math.PI*f*t);
+      l += s*padAmp*(1+k*0.001); r += s*padAmp*(1-k*0.001);
+    }
+    const bass = Math.sin(2*Math.PI*(ch[0]/2)*t)*0.35*Math.pow(Math.max(0,1-ph/0.85),1.4)*bassGain;
+    const kick = ph<0.3 ? Math.sin(2*Math.PI*52*t)*0.55*Math.exp(-ph*12) : 0;
+    const hatEnv = ph>0.5 ? Math.exp(-(ph-0.5)*16) : 0;
+    lp = lp*0.55 + (rnd()*hatEnv*0.5)*0.45;
+    const hat = lp*airGain;
+    l = Math.tanh((l+bass+kick+hat)*0.9);
+    r = Math.tanh((r+bass*0.96+kick+hat*1.04)*0.9);
+    L[i]=l; R[i]=r;
+    const al=Math.abs(l), ar=Math.abs(r);
+    if(al>peak) peak=al; if(ar>peak) peak=ar;
+  }
+  const g = peak>0 ? 0.9/peak : 1;
+  for(let i=0;i<len;i++){ L[i]*=g; R[i]*=g; }
+  return buf;
+}
+
+document.getElementById("demo").addEventListener("click", ()=>{
+  status.textContent = "Synthesizing demo track ...";
+  ctx = ctx || new (window.AudioContext||window.webkitAudioContext)();
+  status.textContent = "Demo track loaded — analyzing ...";
+  useBuffer(synthDemo(ctx, 6, -6));
+});
+
+function useBuffer(buf){
+  stop();
+  duration = buf.duration;
+  curL = buf.getChannelData(0); curR = buf.numberOfChannels>1 ? buf.getChannelData(1) : curL; curSr = buf.sampleRate;
+  renderAll(curL, curR, curSr);
+  status.textContent = "Ready — click a snapshot to listen, switch anytime while playing.";
+  grid.style.display="grid"; player.style.display="block";
+  selectSnap(0);
+}
+
 function load(file){
   status.textContent = "Decoding " + file.name + " ...";
   ctx = ctx || new (window.AudioContext||window.webkitAudioContext)();
-  file.arrayBuffer().then(b=>ctx.decodeAudioData(b)).then(buf=>{
-    stop();
-    duration = buf.duration;
-    curL = buf.getChannelData(0); curR = buf.numberOfChannels>1 ? buf.getChannelData(1) : curL; curSr = buf.sampleRate;
-    renderAll(curL, curR, curSr);
-    status.textContent = "Ready — click a snapshot to listen, switch anytime while playing.";
-    grid.style.display="grid"; player.style.display="block";
-    selectSnap(0);
-  }).catch(()=>{ status.textContent="Could not decode that file — try WAV, MP3, FLAC or M4A."; });
+  file.arrayBuffer().then(b=>ctx.decodeAudioData(b)).then(useBuffer)
+    .catch(()=>{ status.textContent="Could not decode that file — try WAV, MP3, FLAC or M4A."; });
 }
 
 document.getElementById("genre").addEventListener("change", ()=>{

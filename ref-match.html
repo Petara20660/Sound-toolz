@@ -13,6 +13,9 @@
   h1 .mark{flex-shrink:0}
   .brand{display:inline-flex;flex-direction:column;align-items:center;width:max-content}
   .tagline{font-size:11px;letter-spacing:2.6px;color:var(--muted);margin:2px 0 10px;text-align:center}
+  .tryrow{margin:12px 0 0;text-align:center;color:var(--muted);font-size:13px}
+  .tryrow button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 16px;font-size:13px;cursor:pointer;margin-left:8px}
+  .tryrow button:hover{border-color:var(--accent)}
   .sub{color:var(--muted);margin:8px 0 20px;font-size:14px}
   .home{display:inline-block;font-size:12px;color:var(--muted);text-decoration:none;margin-bottom:14px}
   .home:hover{color:var(--accent)}
@@ -111,6 +114,7 @@
       <input type="file" id="fileRef" accept="audio/*" hidden>
     </div>
   </div>
+  <div class="tryrow">No files handy?<button id="demo">Try a demo pair</button></div>
 
   <div class="row">
     <span class="status" id="status"></span>
@@ -159,7 +163,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.3 (2026-12-10d)</span>
+    <span id="buildtag">Ref Match build: 1.4 (2026-12-10e)</span>
   </div>
 </div>
 
@@ -376,7 +380,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.3 (2026-12-10d)");
+console.info("Ref Match build: 1.4 (2026-12-10e)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
@@ -400,24 +404,76 @@ function setupDrop(drop, input, chip, onFile){
   void chip;
 }
 
+function useBuffer(buf, which, name){
+  if(which==="mix"){ mixBuf=buf; mixName=name; $("chipMix").textContent="\u266a "+name; dropMix.classList.add("loaded"); }
+  else { refBuf=buf; refName=name; $("chipRef").textContent="\u266a "+name; dropRef.classList.add("loaded"); }
+  resetMatch();
+  if(mixBuf && refBuf) analyzeAll();
+  else status.textContent = (which==="mix" ? "Mix" : "Reference") + " loaded \u2014 now drop the " + (which==="mix" ? "reference track" : "mix") + ".";
+}
+
 function loadInto(file, which){
   if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
   status.textContent = "Decoding " + file.name + " ...";
   const fr = new FileReader();
   fr.onload = () => {
-    audioCtx.decodeAudioData(fr.result, buf => {
-      if(which==="mix"){ mixBuf=buf; mixName=file.name; $("chipMix").textContent="\u266a "+file.name; dropMix.classList.add("loaded"); }
-      else { refBuf=buf; refName=file.name; $("chipRef").textContent="\u266a "+file.name; dropRef.classList.add("loaded"); }
-      resetMatch();
-      if(mixBuf && refBuf) analyzeAll();
-      else status.textContent = (which==="mix" ? "Mix" : "Reference") + " loaded \u2014 now drop the " + (which==="mix" ? "reference track" : "mix") + ".";
-    }, err => {
+    audioCtx.decodeAudioData(fr.result, buf => useBuffer(buf, which, file.name), err => {
       status.textContent = "Could not decode that file \u2014 try WAV or MP3.";
       console.warn("decode failed", err);
     });
   };
   fr.readAsArrayBuffer(file);
 }
+
+/* Window-wide drag & drop: dropping anywhere on the page loads the file */
+["dragover","dragenter"].forEach(ev=>window.addEventListener(ev, e=>e.preventDefault()));
+window.addEventListener("drop", e=>{
+  if(e.defaultPrevented) return;
+  e.preventDefault();
+  const f = e.dataTransfer && e.dataTransfer.files[0];
+  if(f) loadInto(f, mixBuf ? "ref" : "mix");
+});
+
+/* Synthesized demo pair: same 12 s track, deliberately dark mix vs neutral reference */
+function synthDemo(ac, bassDb, airDb){
+  const sr = 44100, len = sr*12, buf = ac.createBuffer(2, len, sr),
+        L = buf.getChannelData(0), R = buf.getChannelData(1),
+        beat = 0.6,
+        chords = [[110,130.81,164.81],[87.31,110,130.81],[130.81,164.81,196],[98,123.47,146.83]],
+        bassGain = Math.pow(10, bassDb/20), airGain = Math.pow(10, airDb/20);
+  let seed = 12345, lp = 0, peak = 0;
+  const rnd = () => { seed = (seed*1103515245+12345)&0x7fffffff; return (seed/0x7fffffff)*2-1; };
+  for(let i=0;i<len;i++){
+    const t = i/sr, bi = Math.floor(t/beat), ph = (t/beat)%1,
+          ch = chords[Math.floor(bi/4)%4], barPh = (t/(beat*4))%1,
+          padAmp = 0.05*Math.min(1, barPh*6+0.15);
+    let l=0, r=0;
+    for(let k=0;k<ch.length;k++){
+      const f = ch[k], s = Math.sin(2*Math.PI*f*t)+0.5*Math.sin(4*Math.PI*f*t)+0.22*Math.sin(6*Math.PI*f*t);
+      l += s*padAmp*(1+k*0.001); r += s*padAmp*(1-k*0.001);
+    }
+    const bass = Math.sin(2*Math.PI*(ch[0]/2)*t)*0.35*Math.pow(Math.max(0,1-ph/0.85),1.4)*bassGain;
+    const kick = ph<0.3 ? Math.sin(2*Math.PI*52*t)*0.55*Math.exp(-ph*12) : 0;
+    const hatEnv = ph>0.5 ? Math.exp(-(ph-0.5)*16) : 0;
+    lp = lp*0.55 + (rnd()*hatEnv*0.5)*0.45;
+    const hat = lp*airGain;
+    l = Math.tanh((l+bass+kick+hat)*0.9);
+    r = Math.tanh((r+bass*0.96+kick+hat*1.04)*0.9);
+    L[i]=l; R[i]=r;
+    const al=Math.abs(l), ar=Math.abs(r);
+    if(al>peak) peak=al; if(ar>peak) peak=ar;
+  }
+  const g = peak>0 ? 0.9/peak : 1;
+  for(let i=0;i<len;i++){ L[i]*=g; R[i]*=g; }
+  return buf;
+}
+
+$("demo").addEventListener("click", ()=>{
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  status.textContent = "Synthesizing demo pair ...";
+  useBuffer(synthDemo(audioCtx, 6, -6), "mix", "Demo mix (synth)");
+  useBuffer(synthDemo(audioCtx, 0, 0), "ref", "Demo reference (synth)");
+});
 
 setupDrop(dropMix, fileMix, $("chipMix"), f=>loadInto(f, "mix"));
 setupDrop(dropRef, fileRef, $("chipRef"), f=>loadInto(f, "ref"));
