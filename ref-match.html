@@ -7,7 +7,7 @@
 <style>
   :root{--bg:#0b0e13;--panel:#141922;--panel2:#1a2130;--line:#262e3b;--text:#e8edf4;--muted:#8b97a8;--accent:#38d996;--warn:#f0b429;--bad:#f0534f}
   *{box-sizing:border-box}
-  body{background:var(--bg);color:var(--text);font:14px/1.5 'Segoe UI',system-ui,-apple-system,sans-serif;margin:0;padding:28px 22px;max-width:980px;margin:0 auto}
+  body{background:var(--bg);color:var(--text);font:14px/1.5 'Segoe UI',system-ui,-apple-system,sans-serif;margin:0;padding:28px 22px;max-width:980px;margin:0 auto;position:relative}
   h1{font-size:26px;letter-spacing:.5px;display:flex;align-items:center;gap:12px;margin:0 0 4px}
   h1 .word span{color:var(--accent)}
   h1 .mark{flex-shrink:0}
@@ -17,7 +17,7 @@
   .tryrow button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 16px;font-size:13px;cursor:pointer;margin-left:8px}
   .tryrow button:hover{border-color:var(--accent)}
   .sub{color:var(--muted);margin:8px 0 20px;font-size:14px}
-  .home{display:inline-block;font-size:12px;color:var(--muted);text-decoration:none;margin-bottom:14px}
+  .home{position:absolute;top:0;right:22px;font-size:12px;color:var(--muted);text-decoration:none;z-index:5}
   .home:hover{color:var(--accent)}
   .privacy{color:var(--muted);font-size:12px;margin-bottom:18px}
   .droprow{display:grid;grid-template-columns:1fr 1fr;gap:14px}
