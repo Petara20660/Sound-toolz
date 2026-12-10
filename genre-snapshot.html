@@ -176,18 +176,17 @@ function compress(ch, sr, thrDb, ratio, attackMs, releaseMs, makeupDb){
   for(let i=0;i<ch.length;i++){
     const x = Math.abs(ch[i]);
     env = x > env ? at*env + (1-at)*x : rl*env + (1-rl)*x;
-    const envDb = 20*Math.log10(env + 1e-12);
-    let red = 0;
-    if(envDb > thrDb) red = (envDb - thrDb)*slope;
-    out[i] = ch[i] * Math.pow(10, -red/20) * mk;
+    const envDb = 8.685889638065035*Math.log(env + 1e-12);
+    if(envDb > thrDb){ const red = (envDb - thrDb)*slope; out[i] = ch[i]*Math.exp(-red*0.11512925464970229)*mk; }
+    else out[i] = ch[i]*mk;
   }
   return out;
 }
 
 /* Soft-clip saturation */
 function softClip(ch, drive){
-  const out = new Float32Array(ch.length);
-  for(let i=0;i<ch.length;i++){ const x = ch[i]*drive; out[i] = Math.tanh(x) / Math.tanh(drive); }
+  const out = new Float32Array(ch.length), norm = 1/Math.tanh(drive);
+  for(let i=0;i<ch.length;i++){ const x = ch[i]*drive; out[i] = Math.tanh(x)*norm; }
   return out;
 }
 
@@ -208,8 +207,11 @@ function bassMono(L, R, freq, sr){
 }
 
 /* Approximate integrated LUFS (BS.1770-style) */
+let loudScratchL=null, loudScratchR=null;
 function measureLoudness(L, R, sr){
-  const n = L.length, kL = new Float64Array(n), kR = new Float64Array(n);
+  const n = L.length;
+  let kL = loudScratchL, kR = loudScratchR;
+  if(!kL || kL.length !== n){ kL = loudScratchL = new Float64Array(n); kR = loudScratchR = new Float64Array(n); }
   const stages = [ makeBiquad("highshelf",1681,0.707,3.999,sr), makeBiquad("highpass",38,0.5,0,sr) ];
   for(const ch of [[L,kL],[R,kR]])
     for(const s of stages){ for(let i=0;i<n;i++) ch[1][i]=s.process(ch[0][i]); for(const k in s){ if(k[0]==="x"||k[0]==="y") s[k]=0; } }
@@ -319,11 +321,15 @@ let ctx=null, srcNode=null, buffers=[null,null,null], versions=[null,null,null],
 
 let curL=null, curR=null, curSr=0;
 
-function renderAll(L, R, sr){
+function renderAll(L, R, sr, onDone){
   const tilt = GENRE_TILTS[$("genre").value] || [];
   const gname = $("genre").selectedOptions[0] ? $("genre").selectedOptions[0].text : "";
   const withTilt = p => ({ name: PROFILES[p].name, steps: tilt.length ? [...tilt, ...PROFILES[p].steps] : PROFILES[p].steps });
-  for(let p=0;p<3;p++){
+  const seq = ++renderSeq;
+  let p = 0;
+  (function next(){
+    if(seq !== renderSeq) return;
+    if(p >= 3){ meterWrap.style.display="none"; if(onDone) onDone(); return; }
     status.textContent = "Rendering snapshot " + "ABC"[p] + (tilt.length ? " (" + gname + " · " : " (") + PROFILES[p].name + ") ...";
     meterWrap.style.display="block";
     versions[p] = renderProfile(L, R, sr, withTilt(p),
@@ -332,8 +338,10 @@ function renderAll(L, R, sr){
     buffers[p].getChannelData(0).set(versions[p].L);
     buffers[p].getChannelData(1).set(versions[p].R);
     $("s"+p).textContent = "≈ " + versions[p].lufs.toFixed(1) + " LUFS";
-  }
-  meterWrap.style.display="none";
+    p++;
+    meter.style.width = (25*p) + "%";
+    setTimeout(next, 0);
+  })();
 }
 
 /* Window-wide drag & drop: dropping anywhere on the page loads the file */
@@ -390,10 +398,11 @@ function useBuffer(buf){
   stop();
   duration = buf.duration;
   curL = buf.getChannelData(0); curR = buf.numberOfChannels>1 ? buf.getChannelData(1) : curL; curSr = buf.sampleRate;
-  renderAll(curL, curR, curSr);
-  status.textContent = "Ready — click a snapshot to listen, switch anytime while playing.";
   grid.style.display="grid"; player.style.display="block";
-  selectSnap(0);
+  renderAll(curL, curR, curSr, ()=>{
+    status.textContent = "Ready — click a snapshot to listen, switch anytime while playing.";
+    selectSnap(0);
+  });
 }
 
 function load(file){
@@ -406,8 +415,7 @@ function load(file){
 document.getElementById("genre").addEventListener("change", ()=>{
   if(!curL) return;
   stop();
-  renderAll(curL, curR, curSr);
-  selectSnap(Math.max(0, active));
+  renderAll(curL, curR, curSr, ()=>selectSnap(Math.max(0, active)));
 });
 
 function stop(){

@@ -200,7 +200,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10l)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10m)</span>
   </div>
 </div>
 
@@ -380,7 +380,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-10l)");
+console.info("MixFixer build: trim-presets (2026-12-10m)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -491,24 +491,31 @@ function computeBandShape(chL, chR, sr, n, onProgress, onDone){
   })();
 }
 
+let analyzeGen = 0;
+
 function analyze(buffer){
+  const gen = ++analyzeGen;
   const sr = buffer.sampleRate, n = buffer.length, chL = buffer.getChannelData(0),
         chR = buffer.numberOfChannels>1 ? buffer.getChannelData(1) : chL;
   lastBuffer = buffer;
   status.textContent = "Analyzing spectrum ...";
   meterWrap.style.display="block"; meter.style.width="15%";
 
-  const shape = computeBandShape(chL, chR, sr, n, f=>{ meter.style.width=(15+45*f)+"%"; });
-  if(!shape){ status.textContent="The file seems to be silent."; meterWrap.style.display="none"; return; }
-
-  status.textContent = "Measuring loudness and dynamics ..."; meter.style.width="70%";
-  // give the UI a tick before the heavy loudness pass
-  setTimeout(()=>{ finish(buffer, sr, n, chL, chR, shape); }, 30);
+  // time-sliced: the page stays responsive while measuring
+  computeBandShape(chL, chR, sr, n, f=>{ if(gen===analyzeGen) meter.style.width=(15+45*f)+"%"; }, shape=>{
+    if(gen!==analyzeGen) return;
+    if(!shape){ status.textContent="The file seems to be silent."; meterWrap.style.display="none"; return; }
+    status.textContent = "Measuring loudness and dynamics ..."; meter.style.width="70%";
+    measureLoudnessAsync(chL, chR, sr, lufs=>{
+      if(gen!==analyzeGen) return;
+      meter.style.width="90%";
+      setTimeout(()=>{ if(gen===analyzeGen) finishTail(gen, sr, n, chL, chR, shape, lufs); }, 0);
+    }, ()=>gen===analyzeGen);
+  });
 }
 
-function finish(buffer, sr, n, chL, chR, shape){
-  const lufs = measureLoudness(chL, chR, sr);
-  meter.style.width="90%";
+function finishTail(gen, sr, n, chL, chR, shape, lufs){
+  meter.style.width="95%";
 
   let peak=0, sumSq=0;
   for(let i=0;i<n;i++){ const a=Math.abs(chL[i]),b=Math.abs(chR[i]); if(a>peak)peak=a; if(b>peak)peak=b; }
@@ -552,13 +559,12 @@ function finish(buffer, sr, n, chL, chR, shape){
   const corrMin = valid.length ? Math.min(...valid) : 1;
   const corrMax = valid.length ? Math.max(...valid) : 1;
   const corrValid = valid.length;
-  const lowMono = new Float64Array(n), lowWide = new Float64Array(n);
-  for(let i=0;i<n;i++){ const m=(chL[i]+chR[i])/2; lowMono[i]=m; lowWide[i]=Math.sqrt((chL[i]*chL[i]+chR[i]*chR[i])/2+1e-12); }
-  let lm=0,lw=0; for(let i=0;i<n;i+=5){ lm+=lowMono[i]*lowMono[i]; lw+=lowWide[i]*lowWide[i]; }
+  let lm=0, lw=0;
+  for(let i=0;i<n;i+=5){ const a=chL[i], b=chR[i], m=(a+b)/2; lm+=m*m; lw+=(a*a+b*b)/2+1e-12; }
   const bassMonoRatio = 10*Math.log10(lm/(lw+1e-12)+1e-12); // ~0 = bass survives mono
 
   meter.style.width="100%";
-  setTimeout(()=>renderResults({lufs,peakDb:20*Math.log10(peak+1e-12),crest,stSpread,corr,corrSeries,corrMin,corrMax,corrValid,dur:n/sr,bassMonoRatio,subDb,shape}),60);
+  setTimeout(()=>{ if(gen===analyzeGen) renderResults({lufs,peakDb:20*Math.log10(peak+1e-12),crest,stSpread,corr,corrSeries,corrMin,corrMax,corrValid,dur:n/sr,bassMonoRatio,subDb,shape}); },60);
 }
 
 const corrColor = c => c < -0.1 ? "var(--bad)" : c < 0.2 ? "var(--warn)" : "var(--accent)";

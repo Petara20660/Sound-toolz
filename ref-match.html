@@ -163,7 +163,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.5 (2026-12-10g)</span>
+    <span id="buildtag">Ref Match build: 1.6 (2026-12-10h)</span>
   </div>
 </div>
 
@@ -383,7 +383,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.5 (2026-12-10g)");
+console.info("Ref Match build: 1.6 (2026-12-10h)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
@@ -490,22 +490,31 @@ function analyzeAll(){
   $("legendMatch").style.display="none";
   meterWrap.style.display="flex"; meter.style.width="10%";
   status.textContent = "Analyzing both tracks ...";
+  const gen = renderGen;
   const sr = mixBuf.sampleRate;
   mixL = chan(mixBuf,0); mixR = mixBuf.numberOfChannels>1 ? chan(mixBuf,1) : mixL;
   computeBandShape(mixL, mixR, sr, mixL.length, f=>{ meter.style.width=(10+35*f)+"%"; }, sh=>{
+    if(renderGen !== gen) return;
     mixShape = sh;
     const rl = chan(refBuf,0), rr2 = refBuf.numberOfChannels>1 ? chan(refBuf,1) : rl;
     computeBandShape(rl, rr2, refBuf.sampleRate, rl.length, f=>{ meter.style.width=(45+35*f)+"%"; }, sh2=>{
+      if(renderGen !== gen) return;
       refShape = sh2;
-      mixLufs = measureLoudness(mixL, mixR, sr);
-      refLufs = measureLoudness(rl, rr2, refBuf.sampleRate);
-      loudGainDb = Math.max(-12, Math.min(6, refLufs - mixLufs));
-      meterWrap.style.display="none"; meter.style.width="0";
-      results.style.display="block";
-      renderMetrics();
-      buildFindings();
-      drawChart(mixShape, refShape, null);
-      status.textContent = "Both tracks analyzed \u2014 hit Build Match.";
+      status.textContent = "Measuring loudness ..."; meter.style.width="85%";
+      measureLoudnessAsync(mixL, mixR, sr, ml=>{
+        if(renderGen !== gen) return;
+        measureLoudnessAsync(rl, rr2, refBuf.sampleRate, rlu=>{
+          if(renderGen !== gen) return;
+          mixLufs = ml; refLufs = rlu;
+          loudGainDb = Math.max(-12, Math.min(6, refLufs - mixLufs));
+          meterWrap.style.display="none"; meter.style.width="0";
+          results.style.display="block";
+          renderMetrics();
+          buildFindings();
+          drawChart(mixShape, refShape, null);
+          status.textContent = "Both tracks analyzed \u2014 hit Build Match.";
+        }, ()=>renderGen===gen);
+      }, ()=>renderGen===gen);
     });
   });
 }
