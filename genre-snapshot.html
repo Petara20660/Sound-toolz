@@ -43,6 +43,10 @@
   .snap h3{font-size:15px;margin-bottom:6px}
   .snap .desc{color:var(--muted);font-size:12px;line-height:1.5;min-height:54px}
   .snap .stat{font-size:12px;color:var(--accent);margin-top:10px;min-height:16px}
+  .strrow{margin-top:8px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
+  .strrow label{display:flex;align-items:center;gap:8px;flex:1;cursor:default}
+  .strrow input{flex:1;accent-color:var(--accent);min-width:60px}
+  .strrow b{color:var(--accent);min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
   .player{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:20px;display:none}
   .pbtn{background:var(--accent);color:#06281a;border:none;border-radius:10px;padding:12px 26px;font-size:15px;font-weight:700;cursor:pointer}
   .pbtn:hover{filter:brightness(1.1)}
@@ -123,9 +127,9 @@
   <div class="meter" id="meterWrap"><i id="meter"></i></div>
 
   <div class="grid" id="grid" style="display:none">
-    <div class="snap" data-p="0"><h3>A &middot; Streaming Pop</h3><div class="desc">Balanced, transparent, -14 LUFS. Gentle glue compression, mild top-end lift. What Spotify &amp; Apple Music normalize to.</div><div class="stat" id="s0"></div></div>
-    <div class="snap" data-p="1"><h3>B &middot; Club Loud</h3><div class="desc">Aggressive and dense: bass lift, harder compression, soft-clip saturation. For club/electronic contexts and loudness-driven genres.</div><div class="stat" id="s1"></div></div>
-    <div class="snap" data-p="2"><h3>C &middot; Vinyl Safe</h3><div class="desc">Sub rumble filtered, bass summed to mono, gentle dynamics. Cut-friendly and forgiving on small speakers.</div><div class="stat" id="s2"></div></div>
+    <div class="snap" data-p="0"><h3>A &middot; Streaming Pop</h3><div class="desc">Balanced, transparent, -14 LUFS. Gentle glue compression, mild top-end lift. What Spotify &amp; Apple Music normalize to.</div><div class="stat" id="s0"></div><div class="strrow"><label>Strength <input type="range" class="pstr" data-p="0" min="0" max="100" value="100"><b id="sv0">100%</b></label></div></div>
+    <div class="snap" data-p="1"><h3>B &middot; Club Loud</h3><div class="desc">Aggressive and dense: bass lift, harder compression, soft-clip saturation. For club/electronic contexts and loudness-driven genres.</div><div class="stat" id="s1"></div><div class="strrow"><label>Strength <input type="range" class="pstr" data-p="1" min="0" max="100" value="100"><b id="sv1">100%</b></label></div></div>
+    <div class="snap" data-p="2"><h3>C &middot; Vinyl Safe</h3><div class="desc">Sub rumble filtered, bass summed to mono, gentle dynamics. Cut-friendly and forgiving on small speakers.</div><div class="stat" id="s2"></div><div class="strrow"><label>Strength <input type="range" class="pstr" data-p="2" min="0" max="100" value="100"><b id="sv2">100%</b></label></div></div>
   </div>
 
   <div class="player" id="player">
@@ -320,12 +324,20 @@ let ctx=null, srcNode=null, buffers=[null,null,null], versions=[null,null,null],
     active=-1, startedAt=0, offset=0, playing=false, duration=0, renderSeq=0;
 
 let curL=null, curR=null, curSr=0;
+let strength=[100,100,100], rendered=[null,null,null], strSeq=0, strTimer=[null,null,null],
+    origL=null, origR=null;
 
 function renderAll(L, R, sr, onDone){
   const tilt = GENRE_TILTS[$("genre").value] || [];
   const gname = $("genre").selectedOptions[0] ? $("genre").selectedOptions[0].text : "";
   const withTilt = p => ({ name: PROFILES[p].name, steps: tilt.length ? [...tilt, ...PROFILES[p].steps] : PROFILES[p].steps });
   const seq = ++renderSeq;
+  strSeq++;
+  for(let q=0;q<3;q++){ clearTimeout(strTimer[q]); strTimer[q]=null; }
+  strength=[100,100,100]; rendered=[null,null,null];
+  origL=L; origR=R;
+  document.querySelectorAll(".pstr").forEach(el=>{ el.value=100; });
+  for(let q=0;q<3;q++) $("sv"+q).textContent = "100%";
   let p = 0;
   (function next(){
     if(seq !== renderSeq) return;
@@ -334,6 +346,7 @@ function renderAll(L, R, sr, onDone){
     meterWrap.style.display="block";
     versions[p] = renderProfile(L, R, sr, withTilt(p),
       pr => meter.style.width = (25*p + 25*pr) + "%");
+    rendered[p] = versions[p];
     buffers[p] = ctx.createBuffer(2, L.length, sr);
     buffers[p].getChannelData(0).set(versions[p].L);
     buffers[p].getChannelData(1).set(versions[p].R);
@@ -341,6 +354,39 @@ function renderAll(L, R, sr, onDone){
     p++;
     meter.style.width = (25*p) + "%";
     setTimeout(next, 0);
+  })();
+}
+
+function applyStrength(p){
+  const mySeq = ++strSeq;
+  const v = versions[p];
+  if(!v || !origL || !curL) return;
+  const k = strength[p]/100, n = v.L.length;
+  if(k >= 0.995){
+    rendered[p] = v;
+    buffers[p].getChannelData(0).set(v.L);
+    buffers[p].getChannelData(1).set(v.R);
+    $("s"+p).textContent = "\u2248 " + v.lufs.toFixed(1) + " LUFS";
+    if(playing && active===p){ stop(); play(); }
+    return;
+  }
+  const outL = new Float32Array(n), outR = new Float32Array(n);
+  const CH = 262144;
+  let i = 0;
+  (function chunk(){
+    if(mySeq !== strSeq) return;
+    const end = Math.min(n, i+CH);
+    for(; i<end; i++){
+      outL[i] = origL[i]*(1-k) + v.L[i]*k;
+      outR[i] = origR[i]*(1-k) + v.R[i]*k;
+    }
+    if(i < n){ setTimeout(chunk, 0); return; }
+    rendered[p] = {L: outL, R: outR};
+    buffers[p].getChannelData(0).set(outL);
+    buffers[p].getChannelData(1).set(outR);
+    const lufs = measureLoudness(outL, outR, curSr);
+    $("s"+p).textContent = "\u2248 " + (isFinite(lufs) ? lufs.toFixed(1) : "?") + " LUFS";
+    if(playing && active===p){ stop(); play(); }
   })();
 }
 
@@ -432,8 +478,27 @@ function selectSnap(p){
   stop();
   active = p;
   if(wasPlaying) play();
-  dlBtn.textContent = "\u2B07 Download version " + "ABC"[p] + " (" + PROFILES[p].name + ") as WAV";
+  dlBtn.textContent = "\u2B07 Download version " + "ABC"[p] + " (" + PROFILES[p].name +
+    (strength[p] < 100 ? " @ " + strength[p] + "%" : "") + ") as WAV";
 }
+
+document.querySelectorAll(".pstr").forEach(el=>{
+  el.addEventListener("click", e=>e.stopPropagation());
+  el.addEventListener("pointerdown", e=>e.stopPropagation());
+  el.addEventListener("input", ()=>{
+    const p = +el.dataset.p;
+    strength[p] = +el.value;
+    $("sv"+p).textContent = strength[p] + "%";
+    if(active===p) selectSnap(p);
+    clearTimeout(strTimer[p]);
+    strTimer[p] = setTimeout(()=>applyStrength(p), 140);
+  });
+  el.addEventListener("change", ()=>{
+    const p = +el.dataset.p;
+    clearTimeout(strTimer[p]);
+    applyStrength(p);
+  });
+});
 
 function play(){
   if(active<0 || !buffers[active]) return;
@@ -473,9 +538,10 @@ seek.addEventListener("click", e=>{
 });
 document.querySelectorAll(".snap").forEach(el=>el.addEventListener("click", ()=>selectSnap(+el.dataset.p)));
 dlBtn.addEventListener("click", ()=>{
-  if(active<0 || !versions[active]) return;
+  const out = rendered[active] || versions[active];
+  if(active<0 || !out) return;
   const sr = buffers[active].sampleRate;
-  const url = URL.createObjectURL(encodeWav(versions[active].L, versions[active].R, sr));
+  const url = URL.createObjectURL(encodeWav(out.L, out.R, sr));
   const a = document.createElement("a");
   a.href=url; a.download="snapshot-"+"ABC"[active].toLowerCase()+"-"+PROFILES[active].name.toLowerCase().replace(/[^a-z]+/g,"-")+".wav";
   a.click(); URL.revokeObjectURL(url);
