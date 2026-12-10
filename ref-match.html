@@ -172,7 +172,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.7 (2026-12-10l)</span>
+    <span id="buildtag">Ref Match build: 1.7 (2026-12-10m)</span>
   </div>
 </div>
 
@@ -392,7 +392,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.7 (2026-12-10l)");
+console.info("Ref Match build: 1.7 (2026-12-10m)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
@@ -709,7 +709,8 @@ function renderMatch(steps, chL, chR, sr, onProgress, inPlace){
 
 /* ================= Build Match + fast updates ================= */
 let MATCHED=null, matchL=null, matchR=null, matchOrigL=null, matchOrigR=null, matchSr=0, matchSteps=0,
-    renderGen=0, fullBusy=false, fastBusy=false, pendingFast=false, trimTimer=null, strTimer=null;
+    renderGen=0, fullBusy=false, fastBusy=false, pendingFast=false, trimTimer=null, strTimer=null,
+    trimCacheKey=null, trimCacheOL=null, trimCacheOR=null, trimCacheML=null, trimCacheMR=null, trimCacheBusy=false; buildCacheAfter=null;
 
 function currentSettings(){
   return {
@@ -723,6 +724,7 @@ function syncStrength(v){ $("matchStrength").value=v; $("strengthVal").textConte
 
 function resetMatch(){
   MATCHED=null; matchL=null; matchR=null; matchOrigL=null; matchOrigR=null; matchSteps=0;
+  trimCacheKey=null; trimCacheOL=null; trimCacheOR=null; trimCacheML=null; trimCacheMR=null; trimCacheBusy=false; buildCacheAfter=null;
   renderGen++; fullBusy=false; fastBusy=false; pendingFast=false;
   clearTimeout(trimTimer); clearTimeout(strTimer);
   stop();
@@ -762,6 +764,7 @@ function renderMatchVersion(){
     if(si >= steps.length){
       matchL = curL; matchR = curR; matchSr = sr;
       matchOrigL = mixL; matchOrigR = mixR;
+      trimCacheKey=null; trimCacheOL=null; trimCacheOR=null; trimCacheML=null; trimCacheMR=null; trimCacheBusy=false; buildCacheAfter=null;
       fullBusy = false; pendingFast = false;
       finishFast(gen);
       return;
@@ -820,24 +823,23 @@ function finishFast(gen, intensity){
 
   L = new Float32Array(n); R = new Float32Array(n);
 
-  // pass 1 (pointwise): blend + loudness gain + inline soft-limit (+ peak if no trims follow)
-  chunkedRun(n, (i0,i1)=>{
-    for(let i=i0;i<i1;i++){
-      let l = doBlend ? matchOrigL[i]*ik + matchL[i]*intensity : matchL[i];
-      let r = doBlend ? matchOrigR[i]*ik + matchR[i]*intensity : matchR[i];
-      if(gg !== 1){ l *= gg; r *= gg; }
-      if(l > 0.9 || l < -0.9) l = softLimit(l);
-      if(r > 0.9 || r < -0.9) r = softLimit(r);
-      if(!trim.length){ const a = l<0?-l:l, b = r<0?-r:r; if(a>peak) peak=a; if(b>peak) peak=b; }
-      L[i]=l; R[i]=r;
-    }
-  }, ()=>{
-    if(gen !== renderGen) return endFast();
-    if(trim.length) trimStage(); else afterPeak();
-  }, ()=>gen===renderGen, endFast);
+  /* the trim shelves are linear, so they are pre-filtered once per trim
+     setting and cached — after that a strength change is pure pointwise math */
+  function blendPass(oL,oR,mL2,mR2,done){
+    chunkedRun(n, (i0,i1)=>{
+      for(let i=i0;i<i1;i++){
+        let l = doBlend ? oL[i]*ik + mL2[i]*intensity : mL2[i];
+        let r = doBlend ? oR[i]*ik + mR2[i]*intensity : mR2[i];
+        if(gg !== 1){ l *= gg; r *= gg; }
+        if(l > 0.9 || l < -0.9) l = softLimit(l);
+        if(r > 0.9 || r < -0.9) r = softLimit(r);
+        const a = l<0?-l:l, b = r<0?-r:r; if(a>peak) peak=a; if(b>peak) peak=b;
+        L[i]=l; R[i]=r;
+      }
+    }, ()=>{ if(gen !== renderGen) return endFast(); afterPeak(); }, ()=>gen===renderGen, endFast);
+  }
 
-  // pass 2 (IIR): both trims in one fused pass, peak tracked inline
-  function trimStage(){
+  function trimPair(srcL,srcR,outL,outR,done){
     if(gen !== renderGen) return endFast();
     const t1 = trim[0], t2 = trim[1];
     const f1 = makeBiquad(t1[0]==="lshelf" ? "lowshelf" : "highshelf", t1[1], t1[2], t1[3], sr);
@@ -846,21 +848,60 @@ function finishFast(gen, intensity){
     let mx1=0,mx2=0,my1=0,my2=0, nx1=0,nx2=0,ny1=0,ny2=0;
     chunkedRun(n, (i0,i1)=>{
       for(let i=i0;i<i1;i++){
-        const x=L[i];
+        const x=srcL[i];
         let y=f1.b0*x+f1.b1*lx1+f1.b2*lx2-f1.a1*ly1-f1.a2*ly2;
         lx2=lx1; lx1=x; ly2=ly1; ly1=y;
         if(f2){ const z=f2.b0*y+f2.b1*mx1+f2.b2*mx2-f2.a1*my1-f2.a2*my2; mx2=mx1; mx1=y; my2=my1; my1=z; y=z; }
-        L[i]=y; const a=y<0?-y:y; if(a>peak) peak=a;
-        const u=R[i];
+        outL[i]=y;
+        const u=srcR[i];
         let v=f1.b0*u+f1.b1*rx1+f1.b2*rx2-f1.a1*ry1-f1.a2*ry2;
         rx2=rx1; rx1=u; ry2=ry1; ry1=v;
         if(f2){ const w=f2.b0*v+f2.b1*nx1+f2.b2*nx2-f2.a1*ny1-f2.a2*ny2; nx2=nx1; nx1=v; ny2=ny1; ny1=w; v=w; }
-        R[i]=v; const b=v<0?-v:v; if(b>peak) peak=b;
+        outR[i]=v;
       }
-    }, ()=>{
-      if(gen !== renderGen) return endFast();
-      afterPeak();
-    }, ()=>gen===renderGen, endFast);
+    }, ()=>{ if(gen !== renderGen) return endFast(); done(); }, ()=>gen===renderGen, endFast);
+  }
+
+  if(!trim.length){
+    trimCacheKey=null; trimCacheOL=null; trimCacheOR=null; trimCacheML=null; trimCacheMR=null; trimCacheBusy=false; buildCacheAfter=null;
+    blendPass(matchOrigL, matchOrigR, matchL, matchR, afterPeak);
+  } else {
+    const key = JSON.stringify(trim);
+    if(key === trimCacheKey && trimCacheML){
+      blendPass(trimCacheOL, trimCacheOR, trimCacheML, trimCacheMR, afterPeak);
+    } else {
+      // immediate render first (blend, then both trims fused), then build the
+      // trim cache in the background so later strength moves are pointwise-fast
+      chunkedRun(n, (i0,i1)=>{
+        for(let i=i0;i<i1;i++){
+          let l = doBlend ? matchOrigL[i]*ik + matchL[i]*intensity : matchL[i];
+          let r = doBlend ? matchOrigR[i]*ik + matchR[i]*intensity : matchR[i];
+          if(gg !== 1){ l *= gg; r *= gg; }
+          L[i]=l; R[i]=r;
+        }
+      }, ()=>{
+        if(gen !== renderGen) return endFast();
+        const f1 = makeBiquad(trim[0][0]==="lshelf" ? "lowshelf" : "highshelf", trim[0][1], trim[0][2], trim[0][3], sr);
+        const f2 = trim[1] ? makeBiquad(trim[1][0]==="lshelf" ? "lowshelf" : "highshelf", trim[1][1], trim[1][2], trim[1][3], sr) : null;
+        let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
+        let mx1=0,mx2=0,my1=0,my2=0, nx1=0,nx2=0,ny1=0,ny2=0;
+        chunkedRun(n, (i0,i1)=>{
+          for(let i=i0;i<i1;i++){
+            const x=L[i];
+            let y=f1.b0*x+f1.b1*lx1+f1.b2*lx2-f1.a1*ly1-f1.a2*ly2;
+            lx2=lx1; lx1=x; ly2=ly1; ly1=y;
+            if(f2){ const z=f2.b0*y+f2.b1*mx1+f2.b2*mx2-f2.a1*my1-f2.a2*my2; mx2=mx1; mx1=y; my2=my1; my1=z; y=z; }
+            L[i]=y; const a=y<0?-y:y; if(a>peak) peak=a;
+            const u=R[i];
+            let v=f1.b0*u+f1.b1*rx1+f1.b2*rx2-f1.a1*ry1-f1.a2*ry2;
+            rx2=rx1; rx1=u; ry2=ry1; ry1=v;
+            if(f2){ const w=f2.b0*v+f2.b1*nx1+f2.b2*nx2-f2.a1*ny1-f2.a2*ny2; nx2=nx1; nx1=v; ny2=ny1; ny1=w; v=w; }
+            R[i]=v; const b=v<0?-v:v; if(b>peak) peak=b;
+          }
+        }, ()=>{ if(gen !== renderGen) return endFast(); afterPeak(); }, ()=>gen===renderGen, endFast);
+      }, ()=>gen===renderGen, endFast);
+      buildCacheAfter = key;
+    }
   }
 
   // pass 3 (only when needed): soft-limit the few samples that actually peak
@@ -894,6 +935,25 @@ function finishFast(gen, intensity){
       (Math.abs(g)>0.05 ? "loudness "+(g>=0?"+":"")+g.toFixed(1)+" dB (level matched)" : "loudness unchanged") +
       (trims.length ? " \u00b7 your trim: "+trims.join(", ") : "") +
       (src===2 ? " \u00b7 <b>render failed</b> - original used" : src===1 ? " \u00b7 full-match fallback" : " \u00b7 render: blend") + ".";
+    if(buildCacheAfter){
+      const ck = buildCacheAfter; buildCacheAfter = null;
+      setTimeout(()=>{
+        if(gen !== renderGen || trimCacheBusy || fastBusy || pendingFast || fullBusy) return;
+        trimCacheBusy = true;
+        trimCacheKey = null;
+        trimCacheOL = matchOrigL ? new Float32Array(n) : null;
+        trimCacheOR = matchOrigL ? new Float32Array(n) : null;
+        trimCacheML = new Float32Array(n); trimCacheMR = new Float32Array(n);
+        trimPair(matchL, matchR, trimCacheML, trimCacheMR, ()=>{
+          const fin = () => {
+            trimCacheBusy = false;
+            if(gen === renderGen && ck === JSON.stringify(trim)) trimCacheKey = ck;
+          };
+          if(matchOrigL) trimPair(matchOrigL, matchOrigR, trimCacheOL, trimCacheOR, fin);
+          else fin();
+        });
+      }, 50);
+    }
     endFast();
     selectAB(1);
     setTimeout(()=>{
