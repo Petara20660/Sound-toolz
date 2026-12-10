@@ -11,7 +11,8 @@
   h1{font-size:26px;letter-spacing:.5px;display:flex;align-items:center;gap:12px;margin:0 0 4px}
   h1 .word span{color:var(--accent)}
   h1 .mark{flex-shrink:0}
-  .tagline{font-size:11px;letter-spacing:2.6px;color:var(--muted);margin:2px 0 10px 56px}
+  .brand{display:inline-flex;flex-direction:column;align-items:center;width:max-content}
+  .tagline{font-size:11px;letter-spacing:2.6px;color:var(--muted);margin:2px 0 10px;text-align:center}
   .sub{color:var(--muted);margin:8px 0 20px;font-size:14px}
   .privacy{color:var(--muted);font-size:12px;margin-bottom:18px}
   .droprow{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -69,6 +70,7 @@
 </style>
 </head>
 <body>
+  <div class="brand">
   <h1>
     <svg class="mark" viewBox="0 0 120 120" width="44" height="44" aria-hidden="true">
       <defs>
@@ -88,6 +90,7 @@
     <span class="word">Ref<span>Match</span></span>
   </h1>
   <div class="tagline">MATCH &middot; A/B &middot; EXPORT</div>
+  </div>
   <div class="sub">Drop your mix plus a reference track you love. Ref Match measures the tonal difference between them, builds a corrective EQ that moves your mix toward that sound, and lets you A/B it instantly &mdash; then download the WAV.</div>
   <div class="privacy">&#128274; 100% in your browser &mdash; your audio never leaves your device</div>
 
@@ -153,7 +156,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.1 (2026-12-10b)</span>
+    <span id="buildtag">Ref Match build: 1.2 (2026-12-10c)</span>
   </div>
 </div>
 
@@ -370,7 +373,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.1 (2026-12-10b)");
+console.info("Ref Match build: 1.2 (2026-12-10c)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
