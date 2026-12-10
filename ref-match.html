@@ -148,6 +148,7 @@
       <div class="prow">
         <button class="abtn" id="abOrig">Original</button>
         <button class="abtn active" id="abMatch">Matched</button>
+        <button class="abtn" id="abSwap" title="Quick A/B toggle (also the space bar)">&#8644; A/B</button>
         <button class="pbtn" id="play">&#9654; Play</button>
         <div class="seek" id="seek"><canvas id="waveform" width="1200" height="36"></canvas></div>
         <div class="time" id="time">0:00 / 0:00</div>
@@ -172,7 +173,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.7 (2026-12-10m)</span>
+    <span id="buildtag">Ref Match build: 1.7 (2026-12-10n)</span>
   </div>
 </div>
 
@@ -392,7 +393,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.7 (2026-12-10m)");
+console.info("Ref Match build: 1.7 (2026-12-10n)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
@@ -649,6 +650,11 @@ function drawChart(mixS, refS, matchS){
   c.clearRect(0,0,W,H);
   c.font="20px system-ui"; c.fillStyle="#8b97a8";
   c.fillText("Tonal balance (dB vs song average)", 90, 32);
+  if(hlBands && hlBands.length){
+    const bw = (1660/9)*0.38;
+    c.fillStyle="rgba(240,180,41,0.16)";
+    for(const i of hlBands) c.fillRect(xpos(i)-bw, 50, bw*2, 440);
+  }
   for(let db=Math.ceil(chartY0/5)*5; db<=chartY1; db+=5){
     const y=ypos(db);
     c.strokeStyle="#262e3b"; c.beginPath(); c.moveTo(90,y); c.lineTo(1750,y); c.stroke();
@@ -960,6 +966,7 @@ function finishFast(gen, intensity){
       if(gen !== renderGen || fastBusy || pendingFast) return;
       computeBandShape(L, R, sr, L.length, null, sh=>{
         if(gen !== renderGen || !MATCHED) return;
+        MATCHED.shape = sh || null;
         drawChart(mixShape, refShape, sh || null);
       });
     }, 600);
@@ -1040,7 +1047,43 @@ function selectAB(i){
   $("abMatch").classList.toggle("active", i===1);
   const was = playing; stop();
   if(was) play();
+  pulseHl();
 }
+
+/* which frequency bands does the A/B switch actually change?
+   = corrective EQ steps + trims, scaled by match strength */
+function changedBands(){
+  if(!mixShape || !refShape || !MATCHED) return [];
+  const eff = new Array(10).fill(0);
+  for(const st of buildMatchSteps()){
+    let bi = BANDS.indexOf(st[1]);
+    if(bi < 0) bi = st[1] <= 60 ? 0 : (st[1] >= 10000 ? 9 : 5);
+    eff[bi] += st[3];
+  }
+  const st = currentSettings();
+  eff[0]+=st.bass; eff[1]+=st.bass*0.8; eff[2]+=st.bass*0.5;
+  eff[7]+=st.treble*0.5; eff[8]+=st.treble*0.8; eff[9]+=st.treble;
+  return eff.map((v,i)=>[Math.abs(v)*st.intensity, i])
+    .filter(p=>p[0]>=0.8).sort((a,b)=>b[0]-a[0]).slice(0,3).map(p=>p[1]);
+}
+let hlBands=null, hlTimer=null;
+function pulseHl(){
+  clearTimeout(hlTimer);
+  hlBands = changedBands();
+  drawChart(mixShape, refShape, MATCHED && MATCHED.shape);
+  if(hlBands.length) hlTimer = setTimeout(()=>{
+    hlBands = null;
+    drawChart(mixShape, refShape, MATCHED && MATCHED.shape);
+  }, 1600);
+}
+$("abSwap").addEventListener("click", ()=>{ if(MATCHED) selectAB(1-activeAB); });
+window.addEventListener("keydown", e=>{
+  if(!e || e.code !== "Space" || !MATCHED) return;
+  const t = e.target && e.target.tagName;
+  if(t==="INPUT" || t==="SELECT" || t==="TEXTAREA" || t==="BUTTON") return;
+  if(e.preventDefault) e.preventDefault();
+  selectAB(1-activeAB);
+});
 function play(){
   const b = bufferFor(activeAB); if(!b) return;
   if(audioCtx.state==="suspended") audioCtx.resume();
