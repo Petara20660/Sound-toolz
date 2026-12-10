@@ -172,7 +172,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.7 (2026-12-10k)</span>
+    <span id="buildtag">Ref Match build: 1.7 (2026-12-10l)</span>
   </div>
 </div>
 
@@ -392,7 +392,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.7 (2026-12-10k)");
+console.info("Ref Match build: 1.7 (2026-12-10l)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
@@ -561,8 +561,13 @@ $("demo").addEventListener("click", ()=>{
   useBuffer(synthDemo(audioCtx, 0, 0), "ref", "Demo reference (synth)");
 });
 
-setupDrop(dropMix, fileMix, $("chipMix"), f=>loadInto(f, "mix"));
-setupDrop(dropRef, fileRef, $("chipRef"), f=>loadInto(f, "ref"));
+setupDrop(dropMix, fileMix, $("chipMix"), fs=>{
+  loadInto(fs[0], "mix");
+  for(let i=1;i<fs.length;i++) loadInto(fs[i], "ref");
+});
+setupDrop(dropRef, fileRef, $("chipRef"), fs=>{
+  for(let i=0;i<fs.length;i++) loadInto(fs[i], "ref");
+});
 
 function chan(buf, c){ return finiteOrZero(buf.getChannelData(c)); }
 
