@@ -200,7 +200,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10m)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10n)</span>
   </div>
 </div>
 
@@ -380,7 +380,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-10m)");
+console.info("MixFixer build: trim-presets (2026-12-10n)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -729,14 +729,14 @@ function buildFixSteps(m, intensity){
   const genre=$("genre").value, ref=REFERENCE_CURVES[genre];
   const rmean = BANDS.reduce((a,b)=>a+ref[b],0)/BANDS.length;
   const dev = m.shape.map((v,i)=>v-(ref[BANDS[i]]-rmean)); // zero-mean reference
-  const steps=[], cap=v=>Math.max(-6,Math.min(6,v));
+  const steps=[], cap=v=>Math.max(-5,Math.min(5,v));
   const k = (intensity===undefined || intensity===null) ? 1 : intensity;
   // soften the top end: full-strength presence/air boosts read as harsh
-  const bandScale = i => i>=7 ? 0.7 : (i===6 ? 0.85 : 1);
+  const bandScale = i => i>=7 ? 0.6 : (i===6 ? 0.8 : 1);
   // correct every band (small deviations too) so the corrections stay zero-sum:
   // skipping small bands would shift the whole curve by the mean applied gain
   dev.forEach((d,i)=>{
-    const g = cap(-d*0.9*k*bandScale(i)); // 90% of the deviation, capped at ±6 dB
+    const g = cap(-d*0.8*k*bandScale(i)); // 80% of the deviation, capped at ±5 dB
     if(i===0) steps.push(["lshelf",45,0.707,g]);
     else if(i===BANDS.length-1) steps.push(["hshelf",11000,0.707,g]);
     else steps.push(["peak",BANDS[i],1.2,g]);
@@ -1183,13 +1183,16 @@ function buildFindings(m){
     else if(d<-2.5) low.push([i, d]);
   });
   // preset trim buttons: sub/low-bass map to the bass shelf, highs/air to the
-  // treble shelf; size = 60% of the worst deviation, clamped to 1.5-6 dB
+  // treble shelf; size = 45% of the region's average deviation so one extreme
+  // band cannot drive the whole shelf, clamped to 4.5 dB (bass) / 3.5 dB
+  // (treble) - treble boosts get extra softening so presets never read harsh
   const trimAct = (idxs, cut) => {
     const acts = [];
-    const db = v => Math.max(1.5, Math.min(6, Math.round(v*2)/2));
+    const db = (v, cap) => Math.max(1, Math.min(cap, Math.round(v*2)/2));
+    const mean = a => a.reduce((x,y)=>x+y,0)/a.length;
     const lo = idxs.filter(i=>i<=2), hi = idxs.filter(i=>i>=7);
-    if(lo.length) acts.push(["bass", cut ? -db(Math.max(...lo.map(i=>dev[i]))*0.6) : db(-Math.min(...lo.map(i=>dev[i]))*0.6)]);
-    if(hi.length) acts.push(["treble", cut ? -db(Math.max(...hi.map(i=>dev[i]))*0.6) : db(-Math.min(...hi.map(i=>dev[i]))*0.6)]);
+    if(lo.length) acts.push(["bass", cut ? -db(mean(lo.map(i=>dev[i]))*0.45, 4.5) : db(-mean(lo.map(i=>dev[i]))*0.45, 4.5)]);
+    if(hi.length) acts.push(["treble", cut ? -db(mean(hi.map(i=>dev[i]))*0.36, 3.5) : db(-mean(hi.map(i=>dev[i]))*0.36, 3.5)]);
     return acts;
   };
   if(hot.length){
