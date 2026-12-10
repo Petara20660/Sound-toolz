@@ -28,6 +28,10 @@
   .drop .small{color:var(--muted);font-size:12px}
   .drop .chip{display:none;margin-top:10px;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--accent);border-radius:8px;padding:6px 12px;max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .drop.loaded .chip{display:inline-block}
+  .reflist{margin:12px 0 0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .refchip{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:4px 10px;cursor:pointer;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .refchip:hover{border-color:var(--accent)}
+  .refchip b{color:var(--muted);font-weight:400}
   .row{display:flex;gap:14px;align-items:center;margin-top:16px;flex-wrap:wrap}
   .status{color:var(--muted);font-size:13px}
   .meter{height:8px;background:var(--panel2);border-radius:5px;overflow:hidden;display:none;flex:1;min-width:160px}
@@ -97,7 +101,7 @@
   </h1>
   <div class="tagline">MATCH &middot; A/B &middot; EXPORT</div>
   </div>
-  <div class="sub">Drop your mix plus a reference track you love. Ref Match measures the tonal difference between them, builds a corrective EQ that moves your mix toward that sound, and lets you A/B it instantly &mdash; then download the WAV.</div>
+  <div class="sub">Drop your mix plus 1&ndash;3 reference tracks you love &mdash; several references give a steadier model than one song. Ref Match measures the tonal difference, builds a corrective EQ that moves your mix toward that sound, and lets you A/B it instantly &mdash; then download the WAV.</div>
   <div class="privacy">&#128274; 100% in your browser &mdash; your audio never leaves your device</div>
 
   <div class="droprow">
@@ -108,12 +112,13 @@
       <input type="file" id="fileMix" accept="audio/*" hidden>
     </div>
     <div class="drop" id="dropRef">
-      <h3>&#11088; Reference track</h3>
-      <div class="small">drop the song whose sound you are after</div>
+      <h3>&#11088; Reference tracks</h3>
+      <div class="small">drop 1&ndash;3 songs whose sound you are after</div>
       <span class="chip" id="chipRef"></span>
-      <input type="file" id="fileRef" accept="audio/*" hidden>
+      <input type="file" id="fileRef" accept="audio/*" multiple hidden>
     </div>
   </div>
+  <div class="reflist" id="refList"></div>
   <div class="tryrow">No files handy?<button id="demo">Try a demo pair</button></div>
 
   <div class="row">
@@ -130,6 +135,10 @@
       <span id="legendMatch" style="display:none"><span class="dot" style="background:#f0b429"></span>Matched</span>
     </div>
     <div class="findings" id="findings"></div>
+    <div class="fixrow" id="sendrow" style="display:none">
+      <button class="fixbtn" id="sendTrims">&#10132; Apply to MixFixer</button>
+      <span class="fixhint">Sends the biggest bass/treble differences as trim settings &mdash; MixFixer pre-fills them on next load in this browser.</span>
+    </div>
     <div class="fixrow" id="fixrow">
       <button class="fixbtn" id="buildbtn">&#9889; Build Match</button>
       <span class="spin" id="fixspin"></span>
@@ -163,7 +172,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.6 (2026-12-10i)</span>
+    <span id="buildtag">Ref Match build: 1.7 (2026-12-10k)</span>
   </div>
 </div>
 
@@ -383,7 +392,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.6 (2026-12-10i)");
+console.info("Ref Match build: 1.7 (2026-12-10k)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
@@ -394,7 +403,7 @@ const dropMix=$("dropMix"), fileMix=$("fileMix"), dropRef=$("dropRef"), fileRef=
   metrics=$("metrics"), findings=$("findings"), chartC=$("chart");
 
 let audioCtx=null;
-let mixBuf=null, mixName="", refBuf=null, refName="";
+let mixBuf=null, mixName="", refName="", refs=[], refGen=0;
 let mixShape=null, refShape=null, mixLufs=-70, refLufs=-70;
 let mixL=null, mixR=null, loudGainDb=0;
 
@@ -402,17 +411,85 @@ function setupDrop(drop, input, chip, onFile){
   drop.addEventListener("click", ()=>input.click());
   ["dragover","dragenter"].forEach(e=>drop.addEventListener(e, ev=>{ev.preventDefault();drop.classList.add("over");}));
   ["dragleave","drop"].forEach(e=>drop.addEventListener(e, ev=>{ev.preventDefault();drop.classList.remove("over");}));
-  drop.addEventListener("drop", ev=>{ const f=ev.dataTransfer.files[0]; if(f) onFile(f); });
-  input.addEventListener("change", ()=>{ if(input.files[0]) onFile(input.files[0]); });
+  drop.addEventListener("drop", ev=>{ const fs=ev.dataTransfer.files; if(fs && fs.length) onFile(fs); });
+  input.addEventListener("change", ()=>{ if(input.files.length) onFile(input.files); });
   void chip;
 }
 
 function useBuffer(buf, which, name){
-  if(which==="mix"){ mixBuf=buf; mixName=name; $("chipMix").textContent="\u266a "+name; dropMix.classList.add("loaded"); }
-  else { refBuf=buf; refName=name; $("chipRef").textContent="\u266a "+name; dropRef.classList.add("loaded"); }
+  if(which==="mix"){
+    mixBuf=buf; mixName=name; $("chipMix").textContent="\u266a "+name; dropMix.classList.add("loaded");
+    resetMatch();
+    if(refs.length) analyzeAll();
+    else status.textContent = "Mix loaded \u2014 now drop 1\u20133 reference tracks.";
+  } else {
+    if(refs.length >= 3) refs.shift();
+    refs.push({buf, name, shape:null, lufs:-70});
+    dropRef.classList.add("loaded");
+    resetMatch();
+    status.textContent = "Analyzing reference "+refs.length+" ...";
+    rebuildRefModel(()=>{
+      if(mixBuf) analyzeAll();
+      else status.textContent = "Reference loaded ("+refs.length+") \u2014 now drop the mix.";
+    });
+  }
+}
+
+/* up to 3 reference tracks: the model is their averaged band shape and
+   power-mean loudness, so one unrepresentative song cannot dominate */
+function rebuildRefModel(done){
+  const gen = ++refGen;
+  let i = 0;
+  (function next(){
+    if(refGen !== gen) return;
+    if(i >= refs.length){
+      const k = refs.length || 1;
+      refShape = refs.reduce((a,r)=>r.shape.map((v,j)=>a[j]+v/k), [0,0,0,0,0,0,0,0,0,0]);
+      let p = 0; for(const r of refs) p += Math.pow(10, r.lufs/10);
+      refLufs = refs.length ? 10*Math.log10(p/refs.length) : -70;
+      refName = refs.length>1 ? refs[0].name+" + "+(refs.length-1)+" more" : (refs[0] ? refs[0].name : "");
+      renderRefChips();
+      done(); return;
+    }
+    const r = refs[i];
+    if(r.shape){ i++; return next(); }
+    const rl = chan(r.buf,0), rr2 = r.buf.numberOfChannels>1 ? chan(r.buf,1) : rl;
+    computeBandShape(rl, rr2, r.buf.sampleRate, rl.length, null, sh=>{
+      if(refGen !== gen) return;
+      r.shape = sh || [0,0,0,0,0,0,0,0,0,0];
+      measureLoudnessAsync(rl, rr2, r.buf.sampleRate, lu=>{
+        if(refGen !== gen) return;
+        r.lufs = lu; i++; next();
+      }, ()=>refGen===gen);
+    });
+  })();
+}
+
+function removeRef(i){
+  refs.splice(i,1);
   resetMatch();
-  if(mixBuf && refBuf) analyzeAll();
-  else status.textContent = (which==="mix" ? "Mix" : "Reference") + " loaded \u2014 now drop the " + (which==="mix" ? "reference track" : "mix") + ".";
+  if(!refs.length){
+    refShape=null; refLufs=-70; refName="";
+    dropRef.classList.remove("loaded"); $("chipRef").textContent="";
+    renderRefChips();
+    if(mixBuf) status.textContent = "Reference removed \u2014 drop 1\u20133 reference tracks.";
+    return;
+  }
+  rebuildRefModel(()=>{
+    if(mixBuf && mixShape) showComparison(renderGen);
+    else status.textContent = "Reference removed ("+refs.length+" left).";
+  });
+}
+
+function renderRefChips(){
+  const box = $("refList");
+  if(!box) return;
+  box.innerHTML = refs.map((r,i)=>
+    '<span class="refchip" data-i="'+i+'">&#9834; '+esc(r.name)+' <b>&times;</b></span>').join("");
+  const chips = box.querySelectorAll ? box.querySelectorAll(".refchip") : [];
+  for(let k=0;k<chips.length;k++) chips[k].addEventListener("click", (idx=>()=>removeRef(idx))(k));
+  const cr = $("chipRef");
+  if(cr) cr.textContent = refName ? "\u266a "+refName : "";
 }
 
 function loadInto(file, which){
@@ -433,8 +510,13 @@ function loadInto(file, which){
 window.addEventListener("drop", e=>{
   if(e.defaultPrevented) return;
   e.preventDefault();
-  const f = e.dataTransfer && e.dataTransfer.files[0];
-  if(f) loadInto(f, mixBuf ? "ref" : "mix");
+  const fs = e.dataTransfer && e.dataTransfer.files;
+  if(!fs || !fs.length) return;
+  let first = true;
+  for(const f of fs){
+    if(first && !mixBuf){ loadInto(f, "mix"); first = false; }
+    else loadInto(f, "ref");
+  }
 });
 
 /* Synthesized demo pair: same 12 s track, deliberately dark mix vs neutral reference */
@@ -474,6 +556,7 @@ function synthDemo(ac, bassDb, airDb){
 $("demo").addEventListener("click", ()=>{
   if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
   status.textContent = "Synthesizing demo pair ...";
+  refs.length = 0;
   useBuffer(synthDemo(audioCtx, 6, -6), "mix", "Demo mix (synth)");
   useBuffer(synthDemo(audioCtx, 0, 0), "ref", "Demo reference (synth)");
 });
@@ -489,34 +572,34 @@ function analyzeAll(){
   $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
   $("legendMatch").style.display="none";
   meterWrap.style.display="flex"; meter.style.width="10%";
-  status.textContent = "Analyzing both tracks ...";
+  status.textContent = "Analyzing your mix ...";
   const gen = renderGen;
   const sr = mixBuf.sampleRate;
   mixL = chan(mixBuf,0); mixR = mixBuf.numberOfChannels>1 ? chan(mixBuf,1) : mixL;
-  computeBandShape(mixL, mixR, sr, mixL.length, f=>{ meter.style.width=(10+35*f)+"%"; }, sh=>{
+  computeBandShape(mixL, mixR, sr, mixL.length, f=>{ meter.style.width=(10+45*f)+"%"; }, sh=>{
     if(renderGen !== gen) return;
     mixShape = sh;
-    const rl = chan(refBuf,0), rr2 = refBuf.numberOfChannels>1 ? chan(refBuf,1) : rl;
-    computeBandShape(rl, rr2, refBuf.sampleRate, rl.length, f=>{ meter.style.width=(45+35*f)+"%"; }, sh2=>{
+    status.textContent = "Measuring loudness ..."; meter.style.width="55%";
+    measureLoudnessAsync(mixL, mixR, sr, ml=>{
       if(renderGen !== gen) return;
-      refShape = sh2;
-      status.textContent = "Measuring loudness ..."; meter.style.width="85%";
-      measureLoudnessAsync(mixL, mixR, sr, ml=>{
-        if(renderGen !== gen) return;
-        measureLoudnessAsync(rl, rr2, refBuf.sampleRate, rlu=>{
-          if(renderGen !== gen) return;
-          mixLufs = ml; refLufs = rlu;
-          loudGainDb = Math.max(-12, Math.min(6, refLufs - mixLufs));
-          meterWrap.style.display="none"; meter.style.width="0";
-          results.style.display="block";
-          renderMetrics();
-          buildFindings();
-          drawChart(mixShape, refShape, null);
-          status.textContent = "Both tracks analyzed \u2014 hit Build Match.";
-        }, ()=>renderGen===gen);
-      }, ()=>renderGen===gen);
-    });
+      mixLufs = ml;
+      loudGainDb = Math.max(-12, Math.min(6, refLufs - mixLufs));
+      showComparison(gen);
+    }, ()=>renderGen===gen);
   });
+}
+
+function showComparison(gen){
+  if(renderGen !== gen || !refs.length || !mixShape || !refShape) return;
+  meterWrap.style.display="none"; meter.style.width="0";
+  results.style.display="block";
+  $("sendrow").style.display="flex";
+  renderMetrics();
+  buildFindings();
+  drawChart(mixShape, refShape, null);
+  status.textContent = refs.length>1
+    ? "Compared against "+refs.length+" reference tracks \u2014 hit Build Match."
+    : "Both tracks analyzed \u2014 hit Build Match.";
 }
 
 function renderMetrics(){
@@ -639,7 +722,7 @@ function resetMatch(){
   clearTimeout(trimTimer); clearTimeout(strTimer);
   stop();
   $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
-  $("legendMatch").style.display="none";
+  $("legendMatch").style.display="none"; $("sendrow").style.display="none";
   $("matchStrength").value=100; $("strengthVal").textContent="100%";
   $("bassTrim").value=0; $("bassVal").textContent="0.0 dB";
   $("trebleTrim").value=0; $("trebleVal").textContent="0.0 dB";
@@ -834,6 +917,22 @@ function scheduleStrength(){
   }, 120);
 }
 $("buildbtn").addEventListener("click", buildMatch);
+$("sendTrims").addEventListener("click", ()=>{
+  if(!mixShape || !refShape) return;
+  const dev = refShape.map((v,i)=>v-mixShape[i]);
+  const mean = a => a.reduce((x,y)=>x+y,0)/a.length;
+  const db = (v, cap) => Math.max(1, Math.min(cap, Math.round(v*2)/2));
+  const lo = mean(dev.slice(0,3)), hi = mean(dev.slice(7));
+  const bass = Math.abs(lo) < 1.5 ? 0 : db(lo, 4.5);
+  const treble = Math.abs(hi) < 1.5 ? 0 : db(hi*0.8, 3.5);
+  const fmt = v => (v>0?"+":"")+v.toFixed(1)+" dB";
+  let stored = true;
+  try{ localStorage.setItem("mixmender.trims", JSON.stringify({bass, treble, time:Date.now()})); }
+  catch(err){ stored = false; }
+  status.textContent = stored
+    ? "Trims sent to MixFixer: bass "+fmt(bass)+", treble "+fmt(treble)+" \u2014 open MixFixer and load your mix; the trims are pre-filled."
+    : "Could not store trims (browser storage unavailable) \u2014 note them down: bass "+fmt(bass)+", treble "+fmt(treble)+".";
+});
 $("matchStrength").addEventListener("input", ()=>{ syncStrength($("matchStrength").value); if(MATCHED && !fullBusy) $("fixstat").innerHTML = "Updating matched audio at <b>"+$("matchStrength").value+"%</b> strength ..."; scheduleStrength(); });
 function fastUpdate(){
   if(fullBusy){ pendingFast = true; return; }

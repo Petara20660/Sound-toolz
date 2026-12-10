@@ -200,7 +200,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10n)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10o)</span>
   </div>
 </div>
 
@@ -380,7 +380,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-10n)");
+console.info("MixFixer build: trim-presets (2026-12-10o)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -1275,6 +1275,19 @@ $("genre").addEventListener("change", ()=>{
   drawChart(lastShape); buildFindings(lastMetrics);
   status.textContent="Reference changed — Apply Auto-Fix to rebuild the correction for this genre.";
 });
+/* trims received from Ref Match (same browser): pre-fill the trim sliders once */
+try{
+  const rt = JSON.parse(localStorage.getItem("mixmender.trims") || "null");
+  if(rt && typeof rt.bass === "number" && typeof rt.treble === "number"){
+    $("bassTrim").value = Math.round(rt.bass*10);
+    $("bassVal").textContent = (rt.bass>0?"+":"")+rt.bass.toFixed(1)+" dB";
+    $("trebleTrim").value = Math.round(rt.treble*10);
+    $("trebleVal").textContent = (rt.treble>0?"+":"")+rt.treble.toFixed(1)+" dB";
+    localStorage.removeItem("mixmender.trims");
+    status.textContent = "Bass "+(rt.bass>0?"+":"")+rt.bass.toFixed(1)+" dB / treble "+(rt.treble>0?"+":"")+rt.treble.toFixed(1)+" dB trims received from Ref Match \u2014 load your mix and hit Apply Auto-Fix to include them.";
+  }
+}catch(e){}
+
 let lastShape=null, lastMetrics=null;
 const _origRender = renderResults;
 renderResults = function(m){
