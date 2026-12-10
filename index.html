@@ -159,8 +159,13 @@
     <h3 class="sect">See MixFixer in action</h3>
     <p class="sectsub">A 30-second walkthrough with a real song: analysis, findings, auto-fix and A/B.</p>
     <div class="video">
-      <video src="media/mixfixer-demo.mp4" controls preload="metadata" playsinline></video>
+      <video controls preload="metadata" playsinline>
+        <source src="media/mixfixer-demo.mp4" type="video/mp4">
+        <source src="https://raw.githubusercontent.com/Petara20660/Sound-toolz/vibe/mix-tools-a14ada/media/mixfixer-demo.mp4" type="video/mp4"
+                onerror="document.getElementById('vidfail').style.display='block'">
+      </video>
       <p>Real analysis and a real fix render of the demo track — nothing staged.</p>
+      <p id="vidfail" style="display:none">The video could not be played from this page — <a href="https://raw.githubusercontent.com/Petara20660/Sound-toolz/vibe/mix-tools-a14ada/media/mixfixer-demo.mp4">download it here (MP4)</a> instead.</p>
     </div>
   </section>
 
