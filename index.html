@@ -56,6 +56,15 @@
   .video p{color:var(--muted);font-size:13px;margin-top:10px}
   .why{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
   .why .w{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;max-width:820px;margin:0 auto}
+  .cmp{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+  .cmp.pro{border-color:var(--accent)}
+  .cmp h4{font-size:16px;margin-bottom:12px}
+  .cmp h4 em{font-size:12px;color:var(--warn);font-style:normal}
+  .cmp ul{list-style:none}
+  .cmp li{font-size:14px;color:var(--muted);padding:4px 0 4px 22px;position:relative}
+  .cmp li::before{content:"\2713";position:absolute;left:0;color:var(--accent)}
+  .cmp.pro li{color:var(--text)}
   .why h4{font-size:16px;margin-bottom:6px}
   .why p{color:var(--muted);font-size:14px}
   details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:10px;max-width:760px;margin-left:auto;margin-right:auto}
@@ -180,6 +189,32 @@
       <div class="w"><h4>Honest numbers</h4><p>LUFS-style loudness, true-ish peaks and band spectra are measured, not guessed — and the tools tell you when a value is an estimate.</p></div>
       <div class="w"><h4>Guidance, not autopilot</h4><p>The fix is a starting point you stay in control of: every correction is adjustable from 0% (untouched original) to 100% (full correction).</p></div>
       <div class="w"><h4>Free today, apps tomorrow</h4><p>The browser tools are free. Desktop and mobile versions with the same engines are planned as one-time purchases — no subscriptions.</p></div>
+    </div>
+  </section>
+
+  <section id="apps">
+    <h3 class="sect">Free in your browser. Yours on desktop.</h3>
+    <p class="sectsub">The browser tools are free — today and always. The planned desktop and mobile apps are one-time purchases: pay once, own it forever, no subscriptions.</p>
+    <div class="compare">
+      <div class="cmp">
+        <h4>Browser &mdash; free</h4>
+        <ul>
+          <li>All three tools, full diagnosis and fix</li>
+          <li>One song at a time</li>
+          <li>16-bit WAV export</li>
+          <li>Runs anywhere, nothing to install</li>
+        </ul>
+      </div>
+      <div class="cmp pro">
+        <h4>Desktop &amp; mobile &mdash; one-time purchase <em>(planned)</em></h4>
+        <ul>
+          <li>Works fully offline, lives in your dock or home screen</li>
+          <li>Batch mode: process a whole folder of songs</li>
+          <li>24-bit WAV plus MP3 and FLAC export</li>
+          <li>Saved presets, full EQ editor, more genres</li>
+          <li>Native speed for long tracks &mdash; and a plugin version is on the roadmap</li>
+        </ul>
+      </div>
     </div>
   </section>
 
