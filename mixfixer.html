@@ -200,7 +200,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10o)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10p)</span>
   </div>
 </div>
 
@@ -380,7 +380,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-10o)");
+console.info("MixFixer build: trim-presets (2026-12-10p)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -744,6 +744,13 @@ function buildFixSteps(m, intensity){
   return steps;
 }
 
+/* Vinyl Safe adds real processing to the fix chain, not just findings:
+   a 30 Hz highpass (2x cascaded = 12 dB/oct) keeps rumble off the lathe
+   and bass-mono below 150 Hz keeps the groove cuttable */
+function vinylSteps(){
+  return [["highpass",30,0.707,0],["highpass",30,0.707,0],["bassmono",150]];
+}
+
 function renderFix(steps, chL, chR, sr, onProgress, inPlace){
   let L = inPlace ? chL : Float32Array.from(chL), R = inPlace ? chR : Float32Array.from(chR);
   steps.forEach((st,si)=>{
@@ -752,6 +759,7 @@ function renderFix(steps, chL, chR, sr, onProgress, inPlace){
     if(kind==="peak")  { fl=makeBiquad("peaking",a,b,c,sr);  fr=makeBiquad("peaking",a,b,c,sr); }
     if(kind==="lshelf"){ fl=makeBiquad("lowshelf",a,b,c,sr); fr=makeBiquad("lowshelf",a,b,c,sr); }
     if(kind==="hshelf"){ fl=makeBiquad("highshelf",a,b,c,sr);fr=makeBiquad("highshelf",a,b,c,sr); }
+    if(kind==="highpass"){ fl=makeBiquad("highpass",a,b,0,sr); fr=makeBiquad("highpass",a,b,0,sr); }
     if(fl){
       const b0=fl.b0,b1=fl.b1,b2=fl.b2,a1=fl.a1,a2=fl.a2,
             c0=fr.b0,c1=fr.b1,c2=fr.b2,d1=fr.a1,d2=fr.a2;
@@ -760,6 +768,16 @@ function renderFix(steps, chL, chR, sr, onProgress, inPlace){
         lx2=lx1; lx1=x; ly2=ly1; ly1=y; L[i]=y;
         const u=R[i], v=c0*u+c1*rx1+c2*rx2-d1*ry1-d2*ry2;
         rx2=rx1; rx1=u; ry2=ry1; ry1=v; R[i]=v;
+      }
+    }
+    if(kind==="bassmono"){
+      const hp=makeBiquad("highpass",a,0.707,0,sr);
+      let sx1=0,sx2=0,sy1=0,sy2=0;
+      for(let i=0;i<L.length;i++){
+        const m=(L[i]+R[i])*0.5, s0=L[i]-R[i];
+        const s=hp.b0*s0+hp.b1*sx1+hp.b2*sx2-hp.a1*sy1-hp.a2*sy2;
+        sx2=sx1; sx1=s0; sy2=sy1; sy1=s;
+        L[i]=m+s*0.5; R[i]=m-s*0.5;
       }
     }
     if(kind==="gain"){ const g=Math.pow(10,a/20);
@@ -778,7 +796,7 @@ function renderFix(steps, chL, chR, sr, onProgress, inPlace){
    0% = exactly the untouched original, 100% = the -14 LUFS target. The full
    correction is cached in eqGainFull at full render, so slider moves never
    re-measure loudness. */
-let eqL=null, eqR=null, eqOrigL=null, eqOrigR=null, eqSr=0, eqBands=0, eqLufs=-70, eqGainFull=0,
+let eqL=null, eqR=null, eqOrigL=null, eqOrigR=null, eqSr=0, eqBands=0, eqLufs=-70, eqGainFull=0, eqVinyl=false,
     renderGen=0, fullRenderBusy=false, pendingFast=false, fastBusy=false, trimTimer=null, strTimer=null;
 
 function currentSettings(){
@@ -819,6 +837,7 @@ function renderFixVersion(){
     if(kind==="peak")  { fl=makeBiquad("peaking",a,b,c,sr);  fr=makeBiquad("peaking",a,b,c,sr); }
     if(kind==="lshelf"){ fl=makeBiquad("lowshelf",a,b,c,sr); fr=makeBiquad("lowshelf",a,b,c,sr); }
     if(kind==="hshelf"){ fl=makeBiquad("highshelf",a,b,c,sr);fr=makeBiquad("highshelf",a,b,c,sr); }
+    if(kind==="highpass"){ fl=makeBiquad("highpass",a,b,0,sr); fr=makeBiquad("highpass",a,b,0,sr); }
     if(fl){
       const b0=fl.b0,b1=fl.b1,b2=fl.b2,a1=fl.a1,a2=fl.a2,
             c0=fr.b0,c1=fr.b1,c2=fr.b2,d1=fr.a1,d2=fr.a2;
@@ -838,6 +857,24 @@ function renderFixVersion(){
         if(i < n) setTimeout(slice, 0);
         else setTimeout(()=>runSteps(steps, si+1), 0);
       })();
+    } else if(kind==="bassmono"){
+      const hp=makeBiquad("highpass",a,0.707,0,sr);
+      let sx1=0,sx2=0,sy1=0,sy2=0;
+      const n = curL.length, CH = 262144;
+      let i = 0;
+      (function slice(){
+        if(gen !== renderGen) return abort();
+        const end = Math.min(n, i+CH);
+        for(; i<end; i++){
+          const m=(curL[i]+curR[i])*0.5, s0=curL[i]-curR[i];
+          const s=hp.b0*s0+hp.b1*sx1+hp.b2*sx2-hp.a1*sy1-hp.a2*sy2;
+          sx2=sx1; sx1=s0; sy2=sy1; sy1=s;
+          curL[i]=m+s*0.5; curR[i]=m-s*0.5;
+        }
+        meter.style.width = Math.min(95, (45*iter) + 45*((si + i/n)/steps.length)/2)+"%";
+        if(i < n) setTimeout(slice, 0);
+        else setTimeout(()=>runSteps(steps, si+1), 0);
+      })();
     } else {
       if(kind==="gain"){ const g=Math.pow(10,a/20);
         for(let i=0;i<curL.length;i++){ curL[i]*=g; curR[i]*=g; } }
@@ -847,9 +884,12 @@ function renderFixVersion(){
 
   function nextPass(){
     if(gen !== renderGen) return abort();
-    const st = iter < 2 ? buildFixSteps({ shape: shapeCur, lufs: 0 }) : null;
+    const vt = $("vtarget") ? $("vtarget").value : "any";
+    const st = iter < 2 ? buildFixSteps({ shape: shapeCur, lufs: 0 })
+             : (iter === 2 && vt === "vinyl" ? vinylSteps() : null);
     if(!st || !st.length){
       eqL = curL; eqR = curR; eqSr = sr; eqBands = totalSteps;
+      eqVinyl = vt === "vinyl";
       eqOrigL = chL; eqOrigR = chR;
       measureLoudnessAsync(eqL, eqR, sr, lufs=>{
         if(gen !== renderGen) return abort();
@@ -998,6 +1038,7 @@ function finishFast(gen, intensity){
       `${eqBands} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength \u00b7 ` +
       `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward \u221214 LUFS" : (intensity<0.005 ? "0% = original level" : "no loudness trim needed")}` +
       (trims.length ? " \u00b7 your trim (applied after loudness normalization): "+trims.join(", ") : "") +
+      (eqVinyl ? " \u00b7 <b>vinyl safe</b>: 30 Hz highpass + bass-mono below 150 Hz" : "") +
       (src===2 ? " \u00b7 <b>fix render failed</b> - original level used" : src===1 ? " \u00b7 blend fallback" : " \u00b7 render: blend") + ".";
     endFast();
     selectAB(1);
@@ -1265,7 +1306,15 @@ $("vtarget").addEventListener("change", ()=>{
   if(results.style.display!=="block" || !lastMetrics) return;
   buildFindings(lastMetrics);
   if(lastShape) drawChart(lastShape, FIX && FIX.shape);
-  status.textContent="Release target changed — findings updated.";
+  const vinyl = $("vtarget").value === "vinyl";
+  if(eqL && eqVinyl !== vinyl){
+    status.textContent = vinyl
+      ? "Vinyl Safe — re-rendering the fix with a 30 Hz highpass and bass-mono ..."
+      : "Re-rendering the fix without vinyl processing ...";
+    renderFixVersion();
+  } else {
+    status.textContent="Release target changed — findings updated.";
+  }
 });
 
 $("genre").addEventListener("change", ()=>{
