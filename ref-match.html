@@ -14,6 +14,8 @@
   .brand{display:inline-flex;flex-direction:column;align-items:center;width:max-content}
   .tagline{font-size:11px;letter-spacing:2.6px;color:var(--muted);margin:2px 0 10px;text-align:center}
   .sub{color:var(--muted);margin:8px 0 20px;font-size:14px}
+  .home{display:inline-block;font-size:12px;color:var(--muted);text-decoration:none;margin-bottom:14px}
+  .home:hover{color:var(--accent)}
   .privacy{color:var(--muted);font-size:12px;margin-bottom:18px}
   .droprow{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   @media (max-width:640px){.droprow{grid-template-columns:1fr}}
@@ -70,6 +72,7 @@
 </style>
 </head>
 <body>
+  <a class="home" href="index.html">&larr; MixMender</a>
   <div class="brand">
   <h1>
     <svg class="mark" viewBox="0 0 120 120" width="44" height="44" aria-hidden="true">
@@ -156,7 +159,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.2 (2026-12-10c)</span>
+    <span id="buildtag">Ref Match build: 1.3 (2026-12-10d)</span>
   </div>
 </div>
 
@@ -373,7 +376,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.2 (2026-12-10c)");
+console.info("Ref Match build: 1.3 (2026-12-10d)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
