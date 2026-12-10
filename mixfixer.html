@@ -200,7 +200,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10k)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10l)</span>
   </div>
 </div>
 
@@ -380,7 +380,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-10k)");
+console.info("MixFixer build: trim-presets (2026-12-10l)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -1115,9 +1115,9 @@ function scheduleStrength(){
     if(fullRenderBusy){ pendingFast = true; return; }
     if(eqL) finishFast(renderGen);
     else status.textContent = "Apply Auto-Fix first \u2014 after that the strength slider updates the fixed audio instantly.";
-  }, 350);
+  }, 120);
 }
-$("fixStrength2").addEventListener("input", ()=>{ syncStrength($("fixStrength2").value); scheduleStrength(); });
+$("fixStrength2").addEventListener("input", ()=>{ syncStrength($("fixStrength2").value); if(FIX && !fullRenderBusy) $("fixstat").innerHTML = "Updating fixed audio at <b>"+$("fixStrength2").value+"%</b> strength ..."; scheduleStrength(); });
 function fastUpdate(){
   if(fullRenderBusy){ pendingFast = true; return; }
   finishFast(renderGen);

@@ -163,7 +163,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.5 (2026-12-10f)</span>
+    <span id="buildtag">Ref Match build: 1.5 (2026-12-10g)</span>
   </div>
 </div>
 
@@ -383,7 +383,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.5 (2026-12-10f)");
+console.info("Ref Match build: 1.5 (2026-12-10g)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
@@ -822,9 +822,9 @@ function scheduleStrength(){
     if(fullBusy){ pendingFast = true; return; }
     if(matchL) finishFast(renderGen);
     else status.textContent = "Build Match first \u2014 after that the strength slider updates the matched audio instantly.";
-  }, 350);
+  }, 120);
 }
-$("matchStrength").addEventListener("input", ()=>{ syncStrength($("matchStrength").value); scheduleStrength(); });
+$("matchStrength").addEventListener("input", ()=>{ syncStrength($("matchStrength").value); if(MATCHED && !fullBusy) $("fixstat").innerHTML = "Updating matched audio at <b>"+$("matchStrength").value+"%</b> strength ..."; scheduleStrength(); });
 function fastUpdate(){
   if(fullBusy){ pendingFast = true; return; }
   finishFast(renderGen);
