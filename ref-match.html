@@ -153,7 +153,7 @@
 
   <div class="footer">
     How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
-    <span id="buildtag">Ref Match build: 1.0 (2026-12-10a)</span>
+    <span id="buildtag">Ref Match build: 1.1 (2026-12-10b)</span>
   </div>
 </div>
 
@@ -370,7 +370,7 @@ function finiteOrZero(a){
 
 /* ================= Ref Match: analysis, match chain, A/B ================= */
 const $ = id => document.getElementById(id);
-console.info("Ref Match build: 1.0 (2026-12-10a)");
+console.info("Ref Match build: 1.1 (2026-12-10b)");
 
 const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
   "presence","highs","air","top air"];
@@ -857,21 +857,20 @@ function seekFrac(ev){
   const r=seek.getBoundingClientRect();
   return Math.max(0, Math.min(1, (ev.clientX-r.left)/r.width));
 }
+function seekTo(frac, commit){
+  offset = clampOffset(frac*DUR());
+  if(playing && commit) play();
+  else updateSeekUI(offset/DUR());
+}
 let seeking=false;
 seek.addEventListener("pointerdown", ev=>{
   if(!mixBuf) return;
-  seeking=true; seek.setPointerCapture(ev.pointerId);
-  offset = clampOffset(seekFrac(ev)*DUR());
-  const was=playing;
-  if(was) stop();
-  updateSeekUI(offset/DUR());
-  if(was) play();
+  seeking=true; try{ seek.setPointerCapture(ev.pointerId); }catch(err){}
+  seekTo(seekFrac(ev), true);
 });
-seek.addEventListener("pointermove", ev=>{
-  if(!seeking) return;
-  updateSeekUI(seekFrac(ev));
-});
-seek.addEventListener("pointerup", ()=>{ seeking=false; });
+seek.addEventListener("pointermove", ev=>{ if(seeking) seekTo(seekFrac(ev), false); });
+seek.addEventListener("pointerup", ev=>{ if(!seeking) return; seeking=false; seekTo(seekFrac(ev), true); });
+seek.addEventListener("pointercancel", ()=>{ seeking=false; });
 </script>
 </body>
 </html>
