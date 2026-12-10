@@ -16,7 +16,8 @@
   h1{font-size:26px;letter-spacing:.5px;display:flex;align-items:center;gap:12px}
   h1 .word span{color:var(--accent)}
   h1 .mark{flex-shrink:0}
-  .sub{color:var(--muted);margin:8px 0 24px;font-size:14px}
+  .brand{display:inline-flex;flex-direction:column;align-items:center;width:max-content}
+  .tagline{font-size:11px;letter-spacing:2.6px;color:var(--muted);margin:2px 0 10px;text-align:center}
   .privacy{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:4px 12px;font-size:12px;color:var(--accent);margin-bottom:20px}
   .drop{border:2px dashed var(--line);border-radius:14px;background:var(--panel);padding:48px 24px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
   .drop:hover,.drop.over{border-color:var(--accent);background:var(--panel2)}
@@ -75,6 +76,7 @@
 </head>
 <body>
 <div class="wrap">
+  <div class="brand">
   <h1>
     <svg class="mark" viewBox="0 0 120 120" width="44" height="44" aria-hidden="true">
       <defs>
@@ -92,6 +94,8 @@
     </svg>
     <span class="word">Mix<span>Fixer</span></span>
   </h1>
+  <div class="tagline">MIX &middot; DIAGNOSE &middot; FIX</div>
+  </div>
   <div class="sub">Upload a finished stereo mix and get a plain-English diagnosis of what sticks out against your genre's tonal balance — then Apply Auto-Fix renders a corrected version in seconds: A/B it against your mix, fine-tune it with strength and trims, and download the WAV.</div>
   <div class="privacy">&#128274; 100% in your browser — your audio never leaves your device</div>
 
@@ -185,7 +189,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-09g)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10h)</span>
   </div>
 </div>
 
@@ -362,7 +366,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-09g)");
+console.info("MixFixer build: trim-presets (2026-12-10h)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 

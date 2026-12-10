@@ -15,6 +15,8 @@
   .wrap{max-width:960px;margin:0 auto}
   h1{font-size:26px;letter-spacing:.5px;display:flex;align-items:center;gap:12px}
   h1 .word span{color:var(--accent)}
+  .brand{display:inline-flex;flex-direction:column;align-items:center;width:max-content}
+  .tagline{font-size:11px;letter-spacing:2.6px;color:var(--muted);margin:2px 0 10px;text-align:center}
   .grow{display:flex;gap:14px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
   .grow label{font-size:13px;color:var(--muted)}
   .grow select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 10px;font-size:13px;cursor:pointer}
@@ -51,6 +53,7 @@
 </head>
 <body>
 <div class="wrap">
+  <div class="brand">
   <h1>
     <svg class="mark" viewBox="0 0 120 120" width="44" height="44" aria-hidden="true">
       <defs>
@@ -68,6 +71,8 @@
     </svg>
     <span class="word">Genre <span>Snapshot</span></span>
   </h1>
+  <div class="tagline">STYLE &middot; A/B &middot; EXPORT</div>
+  </div>
   <div class="sub">Drop in your finished mix and instantly A/B three mastering styles — hear which direction fits before you pay for a master or commit to one.</div>
   <div class="privacy">&#128274; 100% in your browser — your audio never leaves your device</div>
 
