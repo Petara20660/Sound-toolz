@@ -1,0 +1,1161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ref Match — Match your mix to any reference track</title>
+<style>
+  :root{--bg:#0b0e13;--panel:#141922;--panel2:#1a2130;--line:#262e3b;--text:#e8edf4;--muted:#8b97a8;--accent:#38d996;--warn:#f0b429;--bad:#f0534f}
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--text);font:14px/1.5 'Segoe UI',system-ui,-apple-system,sans-serif;margin:0;padding:28px 22px;max-width:980px;margin:0 auto;position:relative}
+  h1{font-size:26px;letter-spacing:.5px;display:flex;align-items:center;gap:12px;margin:0 0 4px}
+  h1 .word span{color:var(--accent)}
+  h1 .mark{flex-shrink:0}
+  .brand{display:inline-flex;flex-direction:column;align-items:center;width:max-content}
+  .tagline{font-size:11px;letter-spacing:2.6px;color:var(--muted);margin:2px 0 10px;text-align:center}
+  .tryrow{margin:12px 0 0;text-align:center;color:var(--muted);font-size:13px}
+  .tryrow button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 16px;font-size:13px;cursor:pointer;margin-left:8px}
+  .tryrow button:hover{border-color:var(--accent)}
+  .sub{color:var(--muted);margin:8px 0 20px;font-size:14px}
+  .home{position:absolute;top:0;right:22px;font-size:12px;color:var(--muted);text-decoration:none;z-index:5}
+  .home:hover{color:var(--accent)}
+  .privacy{color:var(--muted);font-size:12px;margin-bottom:18px}
+  .droprow{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:640px){.droprow{grid-template-columns:1fr}}
+  .drop{background:var(--panel);border:2px dashed var(--line);border-radius:14px;padding:26px 18px;text-align:center;cursor:pointer;transition:border-color .15s}
+  .drop.over,.drop:hover{border-color:var(--accent)}
+  .drop h3{margin:0 0 6px;font-size:15px}
+  .drop .small{color:var(--muted);font-size:12px}
+  .drop .chip{display:none;margin-top:10px;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--accent);border-radius:8px;padding:6px 12px;max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .drop.loaded .chip{display:inline-block}
+  .reflist{margin:12px 0 0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .refchip{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:4px 10px;cursor:pointer;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .refchip:hover{border-color:var(--accent)}
+  .refchip b{color:var(--muted);font-weight:400}
+  .row{display:flex;gap:14px;align-items:center;margin-top:16px;flex-wrap:wrap}
+  .status{color:var(--muted);font-size:13px}
+  .meter{height:8px;background:var(--panel2);border-radius:5px;overflow:hidden;display:none;flex:1;min-width:160px}
+  .meter i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:16px;display:none}
+  .metrics{display:flex;gap:26px;flex-wrap:wrap;margin-bottom:6px}
+  .metrics .m b{display:block;font-size:17px;font-weight:700}
+  .metrics .m span{font-size:10px;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+  canvas#chart{width:100%;aspect-ratio:1800/520;display:block;margin-top:10px}
+  .legend{display:flex;gap:18px;margin-top:10px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .legend .dot{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:6px;vertical-align:-1px}
+  .findings{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+  .finding{display:flex;gap:10px;align-items:flex-start;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.45}
+  .finding .tag{flex-shrink:0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;padding:2px 8px;border-radius:6px;margin-top:1px}
+  .finding.ok{border-left-color:var(--accent)} .finding.ok .tag{background:rgba(56,217,150,.15);color:var(--accent)}
+  .finding.warn{border-left-color:var(--warn)} .finding.warn .tag{background:rgba(240,180,41,.15);color:var(--warn)}
+  .finding.bad{border-left-color:var(--bad)} .finding.bad .tag{background:rgba(240,83,79,.15);color:var(--bad)}
+  .fixrow{display:flex;gap:14px;align-items:center;margin-top:18px;flex-wrap:wrap}
+  .fixbtn{background:var(--accent);color:#06281a;border:none;border-radius:10px;padding:12px 24px;font-size:14px;font-weight:700;cursor:pointer}
+  .fixbtn:hover{filter:brightness(1.1)}
+  .fixbtn:disabled{opacity:.5;cursor:default}
+  @keyframes rmspin{to{transform:rotate(360deg)}}
+  .spin{width:18px;height:18px;border:3px solid rgba(56,217,150,.25);border-top-color:var(--accent);border-radius:50%;display:none;vertical-align:middle;flex-shrink:0}
+  .spin.on{display:inline-block;animation:rmspin .8s linear infinite}
+  .fixhint{font-size:12px;color:var(--muted);max-width:520px;line-height:1.5}
+  .fixpanel{margin-top:16px;display:none}
+  .prow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .abtn{background:var(--panel2);color:var(--text);border:2px solid var(--line);border-radius:10px;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer}
+  .abtn.active{border-color:var(--accent);color:var(--accent)}
+  .pbtn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer}
+  .pbtn:hover{border-color:var(--accent)}
+  .seek{flex:1;min-width:160px;height:36px;background:var(--panel2);border-radius:8px;position:relative;cursor:pointer;overflow:hidden;touch-action:none}
+  .seek canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:92px;text-align:right}
+  .dlbtn{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:8px 14px;font-size:12px;cursor:pointer}
+  .dlbtn:hover{color:var(--text);border-color:var(--accent)}
+  .trimrow{margin-top:12px;flex-wrap:wrap;gap:18px}
+  .slabel{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px;white-space:nowrap}
+  .slabel b{color:var(--text);font-weight:600;min-width:44px;font-variant-numeric:tabular-nums}
+  input[type=range]{accent-color:var(--accent);vertical-align:middle;width:110px}
+  .chk{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .fixstat{font-size:13px;color:var(--muted);margin-top:12px;line-height:1.5}
+  .fixstat b{color:var(--accent)}
+  .footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.6}
+</style>
+</head>
+<body>
+  <a class="home" href="index.html">&larr; MixMender</a>
+  <div class="brand">
+  <h1>
+    <svg class="mark" viewBox="0 0 120 120" width="44" height="44" aria-hidden="true">
+      <defs>
+        <linearGradient id="rm-badge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#1d242e"/><stop offset="1" stop-color="#0e1116"/>
+        </linearGradient>
+        <linearGradient id="rm-wave" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#38d996"/><stop offset="0.6" stop-color="#38d996"/><stop offset="1" stop-color="#f0b429"/>
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="112" height="112" rx="26" fill="url(#rm-badge)" stroke="#2a3342" stroke-width="3"/>
+      <path d="M 20 44 H 34 L 41 34 L 48 52 L 54 40 H 64 L 73 24 L 84 66 L 93 44 H 102"
+            fill="none" stroke="#5b6b80" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 20 78 H 34 L 41 70 L 48 84 L 54 74 H 64 L 73 62 L 84 92 L 93 78 H 102"
+            fill="none" stroke="url(#rm-wave)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span class="word">Ref<span>Match</span></span>
+  </h1>
+  <div class="tagline">MATCH &middot; A/B &middot; EXPORT</div>
+  </div>
+  <div class="sub">Drop your mix plus 1&ndash;3 reference tracks you love &mdash; several references give a steadier model than one song. Ref Match measures the tonal difference, builds a corrective EQ that moves your mix toward that sound, and lets you A/B it instantly &mdash; then download the WAV.</div>
+  <div class="privacy">&#128274; 100% in your browser &mdash; your audio never leaves your device</div>
+
+  <div class="droprow">
+    <div class="drop" id="dropMix">
+      <h3>&#127908; Your mix</h3>
+      <div class="small">drop a finished stereo mix &mdash; WAV or MP3</div>
+      <span class="chip" id="chipMix"></span>
+      <input type="file" id="fileMix" accept="audio/*" hidden>
+    </div>
+    <div class="drop" id="dropRef">
+      <h3>&#11088; Reference tracks</h3>
+      <div class="small">drop 1&ndash;3 songs whose sound you are after</div>
+      <span class="chip" id="chipRef"></span>
+      <input type="file" id="fileRef" accept="audio/*" multiple hidden>
+    </div>
+  </div>
+  <div class="reflist" id="refList"></div>
+  <div class="tryrow">No files handy?<button id="demo">Try a demo pair</button></div>
+
+  <div class="row">
+    <span class="status" id="status"></span>
+    <div class="meter" id="meterWrap"><i id="meter"></i></div>
+  </div>
+
+  <div class="card" id="results">
+    <div class="metrics" id="metrics"></div>
+    <canvas id="chart" width="1800" height="520" style="aspect-ratio:1800/520"></canvas>
+    <div class="legend">
+      <span><span class="dot" style="background:#38d996"></span>Your mix</span>
+      <span><span class="dot" style="background:#8b97a8"></span>Reference</span>
+      <span id="legendMatch" style="display:none"><span class="dot" style="background:#f0b429"></span>Matched</span>
+    </div>
+    <div class="findings" id="findings"></div>
+    <div class="fixrow" id="sendrow" style="display:none">
+      <button class="fixbtn" id="sendTrims">&#10132; Apply to MixFixer</button>
+      <span class="fixhint">Sends the biggest bass/treble differences as trim settings &mdash; MixFixer pre-fills them on next load in this browser.</span>
+    </div>
+    <div class="fixrow" id="fixrow">
+      <button class="fixbtn" id="buildbtn">&#9889; Build Match</button>
+      <span class="spin" id="fixspin"></span>
+      <span class="fixhint">Builds a corrective EQ from the tonal difference and renders a matched version of your mix &mdash; A/B it against the original instantly. Your files are never modified.</span>
+    </div>
+    <div class="fixpanel" id="fixpanel">
+      <div class="prow">
+        <button class="abtn" id="abOrig">Original</button>
+        <button class="abtn active" id="abMatch">Matched</button>
+        <button class="abtn" id="abSwap" title="Quick A/B toggle (also the space bar)">&#8644; A/B</button>
+        <button class="pbtn" id="play">&#9654; Play</button>
+        <div class="seek" id="seek"><canvas id="waveform" width="1200" height="36"></canvas></div>
+        <div class="time" id="time">0:00 / 0:00</div>
+        <button class="dlbtn" id="dl">&#11015; Matched WAV</button>
+      </div>
+      <div class="prow trimrow">
+        <label class="slabel">Match strength
+          <input type="range" id="matchStrength" min="0" max="100" value="100"><b id="strengthVal">100%</b>
+        </label>
+        <label class="slabel">Bass trim
+          <input type="range" id="bassTrim" min="-60" max="60" value="0"><b id="bassVal">0.0 dB</b>
+        </label>
+        <label class="slabel">Treble trim
+          <input type="range" id="trebleTrim" min="-60" max="60" value="0"><b id="trebleVal">0.0 dB</b>
+        </label>
+        <label class="chk"><input type="checkbox" id="loudMatch"> Also match loudness</label>
+        <span class="fixhint">Strength and trims update the matched audio almost instantly &mdash; 0% plays your original mix exactly.</span>
+      </div>
+      <div class="fixstat" id="fixstat"></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    How to read this: the chart shows your mix's average spectrum (solid) against the reference track's (dashed); the yellow curve is the matched render. Matching is a tonal-balance guide, not a mastering rule &mdash; trust your ears and monitors first. Pick a reference in a similar style and similar loudness family for the most honest result.
+    <span id="buildtag">Ref Match build: 1.7 (2026-12-10n)</span>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================= Portable DSP module (keep self-contained for later native port) ================= */
+
+function makeBiquad(type, freq, Q, gainDb, sr){
+  const A = Math.pow(10, (gainDb||0)/40), w0 = 2*Math.PI*freq/(sr||48000),
+        cw = Math.cos(w0), sw = Math.sin(w0), q = Q||0.707, alpha = sw/(2*q);
+  let b0,b1,b2,a0,a1,a2;
+  switch(type){
+    case "highpass":  b0=(1+cw)/2; b1=-(1+cw); b2=(1+cw)/2; a0=1+alpha; a1=-2*cw; a2=1-alpha; break;
+    case "peaking":   { const sq=alpha*A;
+      b0=1+sq; b1=-2*cw; b2=1-sq; a0=1+sq/A; a1=-2*cw; a2=1-sq/A; break; }
+    case "lowshelf":  { const sq=A*2*Math.sqrt(A)*alpha;
+      b0=A*((A+1)-(A-1)*cw+sq); b1=2*A*((A-1)-(A+1)*cw); b2=A*((A+1)-(A-1)*cw-sq);
+      a0=(A+1)+(A-1)*cw+sq; a1=-2*((A-1)+(A+1)*cw); a2=(A+1)+(A-1)*cw-sq; break; }
+    case "highshelf": { const sq=A*2*Math.sqrt(A)*alpha;
+      b0=A*((A+1)+(A-1)*cw+sq); b1=-2*A*((A-1)+(A+1)*cw); b2=A*((A+1)+(A-1)*cw-sq);
+      a0=(A+1)-(A-1)*cw+sq; a1=2*((A-1)-(A+1)*cw); a2=(A+1)-(A-1)*cw-sq; break; }
+    default: b0=1;b1=0;b2=0;a0=1;a1=0;a2=0;
+  }
+  return { b0:b0/a0, b1:b1/a0, b2:b2/a0, a1:a1/a0, a2:a2/a0, x1:0, x2:0, y1:0, y2:0,
+    process(x){ const y = this.b0*x + this.b1*this.x1 + this.b2*this.x2 - this.a1*this.y1 - this.a2*this.y2;
+      this.x2=this.x1; this.x1=x; this.y2=this.y1; this.y1=y; return y; } };
+}
+
+function fft(re, im){ // in-place radix-2
+  const n = re.length;
+  for(let i=1,j=0;i<n;i++){ let bit=n>>1; for(;j&bit;bit>>=1) j^=bit; j^=bit;
+    if(i<j){ let t=re[i];re[i]=re[j];re[j]=t; t=im[i];im[i]=im[j];im[j]=t; } }
+  for(let len=2;len<=n;len<<=1){
+    const ang = -2*Math.PI/len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for(let i=0;i<n;i+=len){
+      let cwr=1, cwi=0;
+      for(let k=0;k<len/2;k++){
+        const ur=re[i+k], ui=im[i+k],
+              vr=re[i+k+len/2]*cwr - im[i+k+len/2]*cwi,
+              vi=re[i+k+len/2]*cwi + im[i+k+len/2]*cwr;
+        re[i+k]=ur+vr; im[i+k]=ui+vi; re[i+k+len/2]=ur-vr; im[i+k+len/2]=ui-vi;
+        const t=cwr*wr-cwi*wi; cwi=cwr*wi+cwi*wr; cwr=t;
+      }
+    }
+  }
+}
+
+function hann(n){ const w=new Float64Array(n); for(let i=0;i<n;i++) w[i]=0.5-0.5*Math.cos(2*Math.PI*i/(n-1)); return w; }
+
+/* Approximate integrated LUFS (ITU-R BS.1770-style K-weighting, mono/stereo sum) */
+let loudScratchL=null, loudScratchR=null;
+function measureLoudness(L, R, sr){
+  const n = L.length;
+  let kL = loudScratchL, kR = loudScratchR;
+  if(!kL || kL.length !== n){ kL = loudScratchL = new Float64Array(n); kR = loudScratchR = new Float64Array(n); }
+  const stages = [ makeBiquad("highshelf",1681,0.707,3.999,sr), makeBiquad("highpass",38,0.5,0,sr) ];
+  for(const ch of [[L,kL],[R,kR]]){
+    for(const s of stages){ for(let i=0;i<n;i++) ch[1][i]=s.process(ch[0][i]); for(const k in s){ if(k[0]!=='x'&&k[0]!=='y') continue; s[k]=0; } }
+  }
+  const block = Math.round(0.4*sr), hop = Math.round(0.1*sr), blocks=[];
+  for(let start=0; start+block<=n; start+=hop){
+    let ms=0; for(let i=0;i<block;i++){ ms += kL[start+i]*kL[start+i] + kR[start+i]*kR[start+i]; }
+    blocks.push(ms/block);
+  }
+  if(!blocks.length) return -70;
+  const loud = b => -0.691 + 10*Math.log10(Math.max(b,1e-12));
+  let sum=0,cnt=0;
+  for(const b of blocks) if(loud(b) > -70){ sum+=b; cnt++; }
+  if(!cnt) return -70;
+  const rel = loud(sum/cnt) - 10; sum=0; cnt=0;
+  for(const b of blocks) if(loud(b) > -70 && loud(b) > rel){ sum+=b; cnt++; }
+  return cnt ? loud(sum/cnt) : -70;
+}
+
+/* Run work(i0,i1) over [0,n) in self-timing slices of roughly 40 ms so long
+   DSP passes never block the main thread; done() fires only if alive() stays true. */
+function chunkedRun(n, work, done, alive, kill){
+  let i = 0;
+  const step = Math.max(131072, Math.floor(n/200));
+  let mc = null;
+  try { if(typeof MessageChannel === "function") mc = new MessageChannel(); } catch(e){}
+  const yieldNext = fn => { if(mc){ mc.port1.onmessage = fn; mc.port2.postMessage(0); } else setTimeout(fn, 0); };
+  (function slice(){
+    if(alive && !alive()){ if(kill) kill(); return; }
+    const t0 = Date.now();
+    let i1 = i;
+    do { i1 = Math.min(n, i1+step); work(i, i1); i = i1; } while(i < n && Date.now()-t0 < 40);
+    if(i < n) yieldNext(slice); else done();
+  })();
+}
+
+/* Same K-weighting measurement as measureLoudness, but time-sliced */
+function measureLoudnessAsync(L, R, sr, done, alive, kill){
+  const n = L.length;
+  let kL = loudScratchL, kR = loudScratchR;
+  if(!kL || kL.length !== n){ kL = loudScratchL = new Float64Array(n); kR = loudScratchR = new Float64Array(n); }
+  const stages = [ makeBiquad("highshelf",1681,0.707,3.999,sr), makeBiquad("highpass",38,0.5,0,sr) ];
+  let si = 0, ch = 0;
+  const resetState = s => { for(const k in s){ if(k[0]!=='x'&&k[0]!=='y') continue; s[k]=0; } };
+  (function filterStage(){
+    if(alive && !alive()){ if(kill) kill(); return; }
+    const s = stages[si], src = ch===0 ? L : R, dst = ch===0 ? kL : kR;
+    chunkedRun(n, (i0,i1)=>{ for(let i=i0;i<i1;i++) dst[i] = s.process(src[i]); },
+      ()=>{
+        resetState(s); ch++;
+        if(ch > 1){ ch = 0; si++; }
+        if(si < stages.length) setTimeout(filterStage, 0); else blocks();
+      }, alive);
+  })();
+  function blocks(){
+    if(alive && !alive()){ if(kill) kill(); return; }
+    const block = Math.round(0.4*sr), hop = Math.round(0.1*sr);
+    const nB = Math.max(0, Math.floor((n-block)/hop)+1);
+    const bs = new Float64Array(nB);
+    let b = 0;
+    (function slice(){
+      if(alive && !alive()) return;
+      const end = Math.min(nB, b+100);
+      for(; b<end; b++){
+        let ms=0; const start=b*hop;
+        for(let i=0;i<block;i++){ ms += kL[start+i]*kL[start+i] + kR[start+i]*kR[start+i]; }
+        bs[b] = ms/block;
+      }
+      if(b < nB) return setTimeout(slice, 0);
+      const loud = v => -0.691 + 10*Math.log10(Math.max(v,1e-12));
+      let sum=0,cnt=0;
+      for(const x of bs) if(loud(x) > -70){ sum+=x; cnt++; }
+      if(!cnt) return done(-70);
+      const rel = loud(sum/cnt) - 10; sum=0; cnt=0;
+      for(const x of bs) if(loud(x) > -70 && loud(x) > rel){ sum+=x; cnt++; }
+      done(cnt ? loud(sum/cnt) : -70);
+    })();
+  }
+}
+
+
+function encodeWav(L, R, sr){
+  const n = L.length, bytes = 44 + n*4, buf = new ArrayBuffer(bytes), v = new DataView(buf);
+  const wstr = (o,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  wstr(0,"RIFF"); v.setUint32(4, bytes-8, true); wstr(8,"WAVE");
+  wstr(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,2,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*4,true); v.setUint16(32,4,true); v.setUint16(34,16,true);
+  wstr(36,"data"); v.setUint32(40,n*4,true);
+  let o=44;
+  for(let i=0;i<n;i++){
+    v.setInt16(o, Math.max(-32768,Math.min(32767, Math.round(L[i]*32767))), true); o+=2;
+    v.setInt16(o, Math.max(-32768,Math.min(32767, Math.round(R[i]*32767))), true); o+=2;
+  }
+  return new Blob([buf], {type:"audio/wav"});
+}
+
+
+function computeBandShape(chL, chR, sr, n, onProgress, onDone){
+  const N = 8192, win = hann(N), spec = new Float64Array(N/2);
+  const skip = Math.floor(n*0.05), usable = n - 2*skip, count = Math.min(24, Math.max(1, Math.floor(usable/N)));
+  let used=0;
+  const oneWindow = w => {
+    const start = skip + Math.floor(w*(usable-count)/count);
+    let rms=0; for(let i=0;i<N;i+=8){ const s=chL[start+i]+chR[start+i]; rms+=s*s; } rms=Math.sqrt(rms/(N/8));
+    if(rms < 1e-4) return;
+    const re=new Float64Array(N), im=new Float64Array(N);
+    for(let i=0;i<N;i++){ const m=(chL[start+i]+chR[start+i])/2; re[i]=m*win[i]; }
+    fft(re,im);
+    for(let k=0;k<N/2;k++) spec[k]+= re[k]*re[k]+im[k]*im[k];
+    used++;
+    if(onProgress) onProgress((w+1)/count);
+  };
+  const finalize = () => {
+    if(!used) return null;
+    for(let k=0;k<N/2;k++) spec[k]/=used;
+    const binHz = sr/N, bandDb = BANDS.map(f=>{
+      const f1 = f/Math.pow(2,1/6), f2 = f*Math.pow(2,1/6);
+      let e=0,c=0;
+      for(let k=1;k<N/2;k++){ const hz=k*binHz; if(hz>=f1&&hz<f2){ e+=spec[k]; c++; } }
+      if(!c){ // below bin resolution: take nearest bins
+        const k0=Math.max(1,Math.round(f/binHz)); e=spec[k0]; c=1;
+        for(let k=Math.max(1,k0-1);k<=k0+1;k++) e+=spec[k];
+        c=3;
+      }
+      return 10*Math.log10(e/c + 1e-24);
+    });
+    // normalize shape: remove overall tilt offset so only distribution matters here
+    const mean = bandDb.reduce((a,b)=>a+b,0)/bandDb.length;
+    return bandDb.map(v=>v-mean);
+  };
+  if(!onDone){ for(let w=0; w<count; w++) oneWindow(w); return finalize(); }
+  let w=0;
+  (function slice(){
+    const end = Math.min(count, w+3);
+    for(; w<end; w++) oneWindow(w);
+    if(w<count) setTimeout(slice, 0); else onDone(finalize());
+  })();
+}
+
+
+function softLimit(x){
+  const a = Math.abs(x);
+  if(a <= 0.9) return x;
+  const s = x < 0 ? -1 : 1;
+  return s * (0.9 + 0.1*Math.tanh((a-0.9)/0.1));
+}
+
+/* A single non-finite sample (corrupt frame / float-WAV export decoded to NaN)
+   would poison the whole IIR recursion after it and render the fix silent,
+   while the original still plays (Web Audio renders stray NaN as silence).
+   Replace non-finite samples with 0 before any filtering. */
+function finiteOrZero(a){
+  for(let i=0;i<a.length;i++) if(!isFinite(a[i])){
+    const out = Float32Array.from(a);
+    for(let j=i;j<out.length;j++) if(!isFinite(out[j])) out[j]=0;
+    return out;
+  }
+  return a;
+}
+
+
+
+/* ================= Ref Match: analysis, match chain, A/B ================= */
+const $ = id => document.getElementById(id);
+console.info("Ref Match build: 1.7 (2026-12-10n)");
+
+const NAME = ["sub","low bass","bass / low-mids","low-mids","mids","upper-mids",
+  "presence","highs","air","top air"];
+const BANDS = [31,62,125,250,500,1000,2000,4000,8000,16000];
+
+const dropMix=$("dropMix"), fileMix=$("fileMix"), dropRef=$("dropRef"), fileRef=$("fileRef"),
+  status=$("status"), meterWrap=$("meterWrap"), meter=$("meter"), results=$("results"),
+  metrics=$("metrics"), findings=$("findings"), chartC=$("chart");
+
+let audioCtx=null;
+let mixBuf=null, mixName="", refName="", refs=[], refGen=0;
+let mixShape=null, refShape=null, mixLufs=-70, refLufs=-70;
+let mixL=null, mixR=null, loudGainDb=0;
+
+function setupDrop(drop, input, chip, onFile){
+  drop.addEventListener("click", ()=>input.click());
+  ["dragover","dragenter"].forEach(e=>drop.addEventListener(e, ev=>{ev.preventDefault();drop.classList.add("over");}));
+  ["dragleave","drop"].forEach(e=>drop.addEventListener(e, ev=>{ev.preventDefault();drop.classList.remove("over");}));
+  drop.addEventListener("drop", ev=>{ const fs=ev.dataTransfer.files; if(fs && fs.length) onFile(fs); });
+  input.addEventListener("change", ()=>{ if(input.files.length) onFile(input.files); });
+  void chip;
+}
+
+function useBuffer(buf, which, name){
+  if(which==="mix"){
+    mixBuf=buf; mixName=name; $("chipMix").textContent="\u266a "+name; dropMix.classList.add("loaded");
+    resetMatch();
+    if(refs.length) analyzeAll();
+    else status.textContent = "Mix loaded \u2014 now drop 1\u20133 reference tracks.";
+  } else {
+    if(refs.length >= 3) refs.shift();
+    refs.push({buf, name, shape:null, lufs:-70});
+    dropRef.classList.add("loaded");
+    resetMatch();
+    status.textContent = "Analyzing reference "+refs.length+" ...";
+    rebuildRefModel(()=>{
+      if(mixBuf) analyzeAll();
+      else status.textContent = "Reference loaded ("+refs.length+") \u2014 now drop the mix.";
+    });
+  }
+}
+
+/* up to 3 reference tracks: the model is their averaged band shape and
+   power-mean loudness, so one unrepresentative song cannot dominate */
+function rebuildRefModel(done){
+  const gen = ++refGen;
+  let i = 0;
+  (function next(){
+    if(refGen !== gen) return;
+    if(i >= refs.length){
+      const k = refs.length || 1;
+      refShape = refs.reduce((a,r)=>r.shape.map((v,j)=>a[j]+v/k), [0,0,0,0,0,0,0,0,0,0]);
+      let p = 0; for(const r of refs) p += Math.pow(10, r.lufs/10);
+      refLufs = refs.length ? 10*Math.log10(p/refs.length) : -70;
+      refName = refs.length>1 ? refs[0].name+" + "+(refs.length-1)+" more" : (refs[0] ? refs[0].name : "");
+      renderRefChips();
+      done(); return;
+    }
+    const r = refs[i];
+    if(r.shape){ i++; return next(); }
+    const rl = chan(r.buf,0), rr2 = r.buf.numberOfChannels>1 ? chan(r.buf,1) : rl;
+    computeBandShape(rl, rr2, r.buf.sampleRate, rl.length, null, sh=>{
+      if(refGen !== gen) return;
+      r.shape = sh || [0,0,0,0,0,0,0,0,0,0];
+      measureLoudnessAsync(rl, rr2, r.buf.sampleRate, lu=>{
+        if(refGen !== gen) return;
+        r.lufs = lu; i++; next();
+      }, ()=>refGen===gen);
+    });
+  })();
+}
+
+function removeRef(i){
+  refs.splice(i,1);
+  resetMatch();
+  if(!refs.length){
+    refShape=null; refLufs=-70; refName="";
+    dropRef.classList.remove("loaded"); $("chipRef").textContent="";
+    renderRefChips();
+    if(mixBuf) status.textContent = "Reference removed \u2014 drop 1\u20133 reference tracks.";
+    return;
+  }
+  rebuildRefModel(()=>{
+    if(mixBuf && mixShape) showComparison(renderGen);
+    else status.textContent = "Reference removed ("+refs.length+" left).";
+  });
+}
+
+function renderRefChips(){
+  const box = $("refList");
+  if(!box) return;
+  box.innerHTML = refs.map((r,i)=>
+    '<span class="refchip" data-i="'+i+'">&#9834; '+esc(r.name)+' <b>&times;</b></span>').join("");
+  const chips = box.querySelectorAll ? box.querySelectorAll(".refchip") : [];
+  for(let k=0;k<chips.length;k++) chips[k].addEventListener("click", (idx=>()=>removeRef(idx))(k));
+  const cr = $("chipRef");
+  if(cr) cr.textContent = refName ? "\u266a "+refName : "";
+}
+
+function loadInto(file, which){
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  status.textContent = "Decoding " + file.name + " ...";
+  const fr = new FileReader();
+  fr.onload = () => {
+    audioCtx.decodeAudioData(fr.result, buf => useBuffer(buf, which, file.name), err => {
+      status.textContent = "Could not decode that file \u2014 try WAV or MP3.";
+      console.warn("decode failed", err);
+    });
+  };
+  fr.readAsArrayBuffer(file);
+}
+
+/* Window-wide drag & drop: dropping anywhere on the page loads the file */
+["dragover","dragenter"].forEach(ev=>window.addEventListener(ev, e=>e.preventDefault()));
+window.addEventListener("drop", e=>{
+  if(e.defaultPrevented) return;
+  e.preventDefault();
+  const fs = e.dataTransfer && e.dataTransfer.files;
+  if(!fs || !fs.length) return;
+  let first = true;
+  for(const f of fs){
+    if(first && !mixBuf){ loadInto(f, "mix"); first = false; }
+    else loadInto(f, "ref");
+  }
+});
+
+/* Synthesized demo pair: same 12 s track, deliberately dark mix vs neutral reference */
+function synthDemo(ac, bassDb, airDb){
+  const sr = 44100, len = sr*12, buf = ac.createBuffer(2, len, sr),
+        L = buf.getChannelData(0), R = buf.getChannelData(1),
+        beat = 0.6,
+        chords = [[110,130.81,164.81],[87.31,110,130.81],[130.81,164.81,196],[98,123.47,146.83]],
+        bassGain = Math.pow(10, bassDb/20), airGain = Math.pow(10, airDb/20);
+  let seed = 12345, lp = 0, peak = 0;
+  const rnd = () => { seed = (seed*1103515245+12345)&0x7fffffff; return (seed/0x7fffffff)*2-1; };
+  for(let i=0;i<len;i++){
+    const t = i/sr, bi = Math.floor(t/beat), ph = (t/beat)%1,
+          ch = chords[Math.floor(bi/4)%4], barPh = (t/(beat*4))%1,
+          padAmp = 0.05*Math.min(1, barPh*6+0.15);
+    let l=0, r=0;
+    for(let k=0;k<ch.length;k++){
+      const f = ch[k], s = Math.sin(2*Math.PI*f*t)+0.5*Math.sin(4*Math.PI*f*t)+0.22*Math.sin(6*Math.PI*f*t);
+      l += s*padAmp*(1+k*0.001); r += s*padAmp*(1-k*0.001);
+    }
+    const bass = Math.sin(2*Math.PI*(ch[0]/2)*t)*0.35*Math.pow(Math.max(0,1-ph/0.85),1.4)*bassGain;
+    const kick = ph<0.3 ? Math.sin(2*Math.PI*52*t)*0.55*Math.exp(-ph*12) : 0;
+    const hatEnv = ph>0.5 ? Math.exp(-(ph-0.5)*16) : 0;
+    lp = lp*0.55 + (rnd()*hatEnv*0.5)*0.45;
+    const hat = lp*airGain;
+    l = Math.tanh((l+bass+kick+hat)*0.9);
+    r = Math.tanh((r+bass*0.96+kick+hat*1.04)*0.9);
+    L[i]=l; R[i]=r;
+    const al=Math.abs(l), ar=Math.abs(r);
+    if(al>peak) peak=al; if(ar>peak) peak=ar;
+  }
+  const g = peak>0 ? 0.9/peak : 1;
+  for(let i=0;i<len;i++){ L[i]*=g; R[i]*=g; }
+  return buf;
+}
+
+$("demo").addEventListener("click", ()=>{
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  status.textContent = "Synthesizing demo pair ...";
+  refs.length = 0;
+  useBuffer(synthDemo(audioCtx, 6, -6), "mix", "Demo mix (synth)");
+  useBuffer(synthDemo(audioCtx, 0, 0), "ref", "Demo reference (synth)");
+});
+
+setupDrop(dropMix, fileMix, $("chipMix"), fs=>{
+  loadInto(fs[0], "mix");
+  for(let i=1;i<fs.length;i++) loadInto(fs[i], "ref");
+});
+setupDrop(dropRef, fileRef, $("chipRef"), fs=>{
+  for(let i=0;i<fs.length;i++) loadInto(fs[i], "ref");
+});
+
+function chan(buf, c){ return finiteOrZero(buf.getChannelData(c)); }
+
+function analyzeAll(){
+  renderGen++;
+  fullBusy=false; fastBusy=false; pendingFast=false; MATCHED=null;
+  $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
+  $("legendMatch").style.display="none";
+  meterWrap.style.display="flex"; meter.style.width="10%";
+  status.textContent = "Analyzing your mix ...";
+  const gen = renderGen;
+  const sr = mixBuf.sampleRate;
+  mixL = chan(mixBuf,0); mixR = mixBuf.numberOfChannels>1 ? chan(mixBuf,1) : mixL;
+  computeBandShape(mixL, mixR, sr, mixL.length, f=>{ meter.style.width=(10+45*f)+"%"; }, sh=>{
+    if(renderGen !== gen) return;
+    mixShape = sh;
+    status.textContent = "Measuring loudness ..."; meter.style.width="55%";
+    measureLoudnessAsync(mixL, mixR, sr, ml=>{
+      if(renderGen !== gen) return;
+      mixLufs = ml;
+      loudGainDb = Math.max(-12, Math.min(6, refLufs - mixLufs));
+      showComparison(gen);
+    }, ()=>renderGen===gen);
+  });
+}
+
+function showComparison(gen){
+  if(renderGen !== gen || !refs.length || !mixShape || !refShape) return;
+  meterWrap.style.display="none"; meter.style.width="0";
+  results.style.display="block";
+  $("sendrow").style.display="flex";
+  renderMetrics();
+  buildFindings();
+  drawChart(mixShape, refShape, null);
+  status.textContent = refs.length>1
+    ? "Compared against "+refs.length+" reference tracks \u2014 hit Build Match."
+    : "Both tracks analyzed \u2014 hit Build Match.";
+}
+
+function renderMetrics(){
+  metrics.innerHTML =
+    '<div class="m"><span>Your mix</span><b>'+mixLufs.toFixed(1)+' LUFS</b></div>'+
+    '<div class="m"><span>Reference</span><b>'+refLufs.toFixed(1)+' LUFS</b></div>'+
+    '<div class="m"><span>Level difference</span><b>'+(refLufs-mixLufs>0?"+":"")+(refLufs-mixLufs).toFixed(1)+' dB</b></div>'+
+    '<div class="m"><span>Songs</span><b style="font-size:13px">'+esc(mixName)+' \u2192 '+esc(refName)+'</b></div>';
+}
+const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+function buildFindings(){
+  const F=[];
+  const dev = mixShape.map((v,i)=>refShape[i]-v); // positive = reference has more
+  const rms = Math.sqrt(dev.reduce((a,b)=>a+b*b,0)/dev.length);
+  if(rms < 1.5) F.push(["ok","Your mix and the reference are already close in tonal balance ("+rms.toFixed(1)+" dB average difference). A match will be subtle \u2014 trust your ears."]);
+  else F.push([rms>4?"bad":"warn","Overall tonal difference is "+rms.toFixed(1)+" dB (band RMS) \u2014 a match will make a clear, audible change."]);
+  const idx = dev.map((d,i)=>[i,d]).filter(e=>Math.abs(e[1])>2).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,3);
+  for(const [i,d] of idx){
+    if(d>0) F.push(["warn", NAME[i]+" is "+d.toFixed(1)+" dB stronger in '"+refName+"' \u2014 the match EQ will lift it in your mix."]);
+    else F.push(["warn", NAME[i]+" is "+Math.abs(d).toFixed(1)+" dB hotter in your mix than in '"+refName+"' \u2014 the match EQ will trim it."]);
+  }
+  if(Math.abs(loudGainDb)>2.5) F.push(["warn","The reference is "+Math.abs(loudGainDb).toFixed(1)+" dB "+(loudGainDb>0?"louder":"quieter")+" than your mix. Tonal matching does not change level \u2014 tick 'Also match loudness' if you want a fair A/B."]);
+  if(!F.length) F.push(["ok","No tonal differences above 2 dB \u2014 your mix is already very close to this reference."]);
+  const order={bad:0,warn:1,ok:2};
+  F.sort((a,b)=>order[a[0]]-order[b[0]]);
+  findings.innerHTML = F.map(([lvl,text])=>
+    '<div class="finding '+lvl+'"><span class="tag">'+(lvl==="ok"?"good":lvl)+'</span><span>'+text+'</span></div>').join("");
+}
+
+let chartY0=-20, chartY1=16;
+function computeChartRange(){
+  let lo=-20, hi=16;
+  for(const arr of [mixShape, refShape]) for(const v of arr){ if(v-4<lo) lo=v-4; if(v+4>hi) hi=v+4; }
+  chartY0=Math.floor(lo); chartY1=Math.ceil(hi);
+}
+const ypos = db => 490 - (db-chartY0)/(chartY1-chartY0)*440;
+const xpos = i => 90 + i*(1660)/9;
+
+function drawChart(mixS, refS, matchS){
+  const c=chartC.getContext("2d"), W=chartC.width, H=chartC.height;
+  c.clearRect(0,0,W,H);
+  c.font="20px system-ui"; c.fillStyle="#8b97a8";
+  c.fillText("Tonal balance (dB vs song average)", 90, 32);
+  if(hlBands && hlBands.length){
+    const bw = (1660/9)*0.38;
+    c.fillStyle="rgba(240,180,41,0.16)";
+    for(const i of hlBands) c.fillRect(xpos(i)-bw, 50, bw*2, 440);
+  }
+  for(let db=Math.ceil(chartY0/5)*5; db<=chartY1; db+=5){
+    const y=ypos(db);
+    c.strokeStyle="#262e3b"; c.beginPath(); c.moveTo(90,y); c.lineTo(1750,y); c.stroke();
+    c.fillStyle="#8b97a8"; c.fillText(String(db), 40, y+7);
+  }
+  for(let i=0;i<10;i++){
+    const x=xpos(i);
+    c.strokeStyle="#262e3b"; c.beginPath(); c.moveTo(x,50); c.lineTo(x,490); c.stroke();
+    const lbl = BANDS[i]<1000 ? String(BANDS[i]) : (BANDS[i]/1000)+"k";
+    c.fillStyle="#8b97a8"; c.fillText(lbl, x-12, 516);
+  }
+  const line=(arr, col, dash, wdt)=>{
+    c.strokeStyle=col; c.lineWidth=wdt; c.setLineDash(dash);
+    c.beginPath();
+    arr.forEach((v,i)=>{ const x=xpos(i), y=ypos(v); i?c.lineTo(x,y):c.moveTo(x,y); });
+    c.stroke(); c.setLineDash([]);
+  };
+  if(refS) line(refS, "#8b97a8", [12,10], 3);
+  if(mixS) line(mixS, "#38d996", [], 4);
+  if(matchS) line(matchS, "#f0b429", [], 3);
+}
+
+/* ================= Match chain ================= */
+function buildMatchSteps(){
+  const steps=[];
+  const dev = mixShape.map((v,i)=>refShape[i]-v);
+  for(let i=0;i<10;i++){
+    let g = dev[i]*0.8;
+    if(i>=8) g*=0.7; else if(i===7) g*=0.85;
+    g = Math.max(-6, Math.min(6, g));
+    if(Math.abs(g)<0.3) continue;
+    const f = BANDS[i];
+    if(i===0) steps.push(["lshelf", 45, 0.707, g]);
+    else if(i===9) steps.push(["hshelf", 11000, 0.707, g]);
+    else steps.push(["peak", f, 1.2, g]);
+  }
+  if(!steps.length) steps.push(["peak", 1000, 1.2, 0]);
+  return steps;
+}
+
+function renderMatch(steps, chL, chR, sr, onProgress, inPlace){
+  let L=chL, R=chR;
+  if(!inPlace){ L=Float32Array.from(chL); R=Float32Array.from(chR); }
+  for(const [kind,a,b,c] of steps){
+    const fl = makeBiquad(kind==="lshelf"?"lowshelf":kind==="hshelf"?"highshelf":"peaking", a, b, c, sr);
+    const b0=fl.b0,b1=fl.b1,b2=fl.b2,a1=fl.a1,a2=fl.a2;
+    let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
+    for(let i=0;i<L.length;i++){
+      const x=L[i], y=b0*x+b1*lx1+b2*lx2-a1*ly1-a2*ly2;
+      lx2=lx1; lx1=x; ly2=ly1; ly1=y; L[i]=y;
+      const u=R[i], v=b0*u+b1*rx1+b2*rx2-a1*ry1-a2*ry2;
+      rx2=rx1; rx1=u; ry2=ry1; ry1=v; R[i]=v;
+    }
+    if(onProgress) onProgress();
+  }
+  return [L,R];
+}
+
+/* ================= Build Match + fast updates ================= */
+let MATCHED=null, matchL=null, matchR=null, matchOrigL=null, matchOrigR=null, matchSr=0, matchSteps=0,
+    renderGen=0, fullBusy=false, fastBusy=false, pendingFast=false, trimTimer=null, strTimer=null,
+    trimCacheKey=null, trimCacheOL=null, trimCacheOR=null, trimCacheML=null, trimCacheMR=null, trimCacheBusy=false; buildCacheAfter=null;
+
+function currentSettings(){
+  return {
+    intensity: Math.max(0, Math.min(100, +$("matchStrength").value || 0)) / 100,
+    bass: (+$("bassTrim").value)/10,
+    treble: (+$("trebleTrim").value)/10,
+    loud: $("loudMatch").checked
+  };
+}
+function syncStrength(v){ $("matchStrength").value=v; $("strengthVal").textContent=v+"%"; }
+
+function resetMatch(){
+  MATCHED=null; matchL=null; matchR=null; matchOrigL=null; matchOrigR=null; matchSteps=0;
+  trimCacheKey=null; trimCacheOL=null; trimCacheOR=null; trimCacheML=null; trimCacheMR=null; trimCacheBusy=false; buildCacheAfter=null;
+  renderGen++; fullBusy=false; fastBusy=false; pendingFast=false;
+  clearTimeout(trimTimer); clearTimeout(strTimer);
+  stop();
+  $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
+  $("legendMatch").style.display="none"; $("sendrow").style.display="none";
+  $("matchStrength").value=100; $("strengthVal").textContent="100%";
+  $("bassTrim").value=0; $("bassVal").textContent="0.0 dB";
+  $("trebleTrim").value=0; $("trebleVal").textContent="0.0 dB";
+  $("fixspin").classList.remove("on");
+  if(mixShape && refShape){ drawChart(mixShape, refShape, null); }
+}
+
+function buildMatch(){
+  if(!mixShape || !refShape || fullBusy) return;
+  status.textContent = "Rendering matched version ...";
+  $("buildbtn").disabled = true;
+  $("fixspin").classList.add("on");
+  renderMatchVersion();
+}
+
+function renderMatchVersion(){
+  if(!mixBuf || fullBusy) return;
+  const gen = ++renderGen;
+  fullBusy = true;
+  const sr = mixBuf.sampleRate;
+  meterWrap.style.display="flex";
+  $("fixspin").classList.add("on");
+  $("buildbtn").disabled = true;
+  status.textContent = "Rendering matched version ...";
+  const steps = buildMatchSteps();
+  matchSteps = steps.length;
+  const abort = () => { fullBusy=false; $("fixspin").classList.remove("on"); };
+  const curL = Float32Array.from(mixL), curR = Float32Array.from(mixR);
+  let si = 0;
+  (function nextStep(){
+    if(gen !== renderGen) return abort();
+    if(si >= steps.length){
+      matchL = curL; matchR = curR; matchSr = sr;
+      matchOrigL = mixL; matchOrigR = mixR;
+      trimCacheKey=null; trimCacheOL=null; trimCacheOR=null; trimCacheML=null; trimCacheMR=null; trimCacheBusy=false; buildCacheAfter=null;
+      fullBusy = false; pendingFast = false;
+      finishFast(gen);
+      return;
+    }
+    const step = [steps[si]];
+    setTimeout(()=>{
+      renderMatch(step, curL, curR, sr, ()=>{
+        meter.style.width = Math.min(95, 10 + 85*((si+1)/steps.length))+"%";
+      }, true);
+      si++;
+      nextStep();
+    }, 0);
+  })();
+}
+
+function finishFast(gen, intensity){
+  if(gen !== renderGen || fullBusy || !matchL || !mixShape) return;
+  if(fastBusy){ pendingFast = true; return; }
+  fastBusy = true;
+  $("fixspin").classList.add("on");
+  const sr = matchSr, st = currentSettings();
+  intensity = (intensity===undefined || intensity===null) ? st.intensity : intensity;
+  const n = matchL.length;
+  const endFast = () => { fastBusy=false; $("fixspin").classList.remove("on"); setTimeout(pumpFast,0); };
+
+  const g = st.loud ? loudGainDb : 0;
+  const gg = Math.abs(g) > 0.05 ? Math.pow(10, g/20) : 1;
+  const trim = [];
+  if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 100, 0.707, st.bass]);
+  if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
+
+  const doBlend = !(intensity >= 0.995 || !matchOrigL);
+  const ik = doBlend ? 1 - intensity : 0;
+
+  const badAudio = a => { for(let i=0;i<a.length;i+=8191) if(!isFinite(a[i])) return true; return false; };
+  let src = 0;
+  function guardRender(){
+    if(badAudio(L) || badAudio(R)){
+      src = 1; L = Float32Array.from(matchL); R = Float32Array.from(matchR);
+      if(badAudio(L) || badAudio(R)){
+        src = 2; L = Float32Array.from(matchOrigL || matchL); R = Float32Array.from(matchOrigR || matchR);
+      }
+      console.warn("Ref Match: matched render was non-finite - fell back to level", src, "| intensity:", intensity);
+    }
+  }
+
+  let L, R, peak = 0;
+
+  if(intensity < 0.005 && !g && !trim.length){
+    // 0% strength with loudness off and no trims: sample-exact untouched original
+    L = Float32Array.from(matchOrigL || matchL); R = Float32Array.from(matchOrigR || matchR);
+    guardRender();
+    afterGain();
+    return;
+  }
+
+  L = new Float32Array(n); R = new Float32Array(n);
+
+  /* the trim shelves are linear, so they are pre-filtered once per trim
+     setting and cached — after that a strength change is pure pointwise math */
+  function blendPass(oL,oR,mL2,mR2,done){
+    chunkedRun(n, (i0,i1)=>{
+      for(let i=i0;i<i1;i++){
+        let l = doBlend ? oL[i]*ik + mL2[i]*intensity : mL2[i];
+        let r = doBlend ? oR[i]*ik + mR2[i]*intensity : mR2[i];
+        if(gg !== 1){ l *= gg; r *= gg; }
+        if(l > 0.9 || l < -0.9) l = softLimit(l);
+        if(r > 0.9 || r < -0.9) r = softLimit(r);
+        const a = l<0?-l:l, b = r<0?-r:r; if(a>peak) peak=a; if(b>peak) peak=b;
+        L[i]=l; R[i]=r;
+      }
+    }, ()=>{ if(gen !== renderGen) return endFast(); afterPeak(); }, ()=>gen===renderGen, endFast);
+  }
+
+  function trimPair(srcL,srcR,outL,outR,done){
+    if(gen !== renderGen) return endFast();
+    const t1 = trim[0], t2 = trim[1];
+    const f1 = makeBiquad(t1[0]==="lshelf" ? "lowshelf" : "highshelf", t1[1], t1[2], t1[3], sr);
+    const f2 = t2 ? makeBiquad(t2[0]==="lshelf" ? "lowshelf" : "highshelf", t2[1], t2[2], t2[3], sr) : null;
+    let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
+    let mx1=0,mx2=0,my1=0,my2=0, nx1=0,nx2=0,ny1=0,ny2=0;
+    chunkedRun(n, (i0,i1)=>{
+      for(let i=i0;i<i1;i++){
+        const x=srcL[i];
+        let y=f1.b0*x+f1.b1*lx1+f1.b2*lx2-f1.a1*ly1-f1.a2*ly2;
+        lx2=lx1; lx1=x; ly2=ly1; ly1=y;
+        if(f2){ const z=f2.b0*y+f2.b1*mx1+f2.b2*mx2-f2.a1*my1-f2.a2*my2; mx2=mx1; mx1=y; my2=my1; my1=z; y=z; }
+        outL[i]=y;
+        const u=srcR[i];
+        let v=f1.b0*u+f1.b1*rx1+f1.b2*rx2-f1.a1*ry1-f1.a2*ry2;
+        rx2=rx1; rx1=u; ry2=ry1; ry1=v;
+        if(f2){ const w=f2.b0*v+f2.b1*nx1+f2.b2*nx2-f2.a1*ny1-f2.a2*ny2; nx2=nx1; nx1=v; ny2=ny1; ny1=w; v=w; }
+        outR[i]=v;
+      }
+    }, ()=>{ if(gen !== renderGen) return endFast(); done(); }, ()=>gen===renderGen, endFast);
+  }
+
+  if(!trim.length){
+    trimCacheKey=null; trimCacheOL=null; trimCacheOR=null; trimCacheML=null; trimCacheMR=null; trimCacheBusy=false; buildCacheAfter=null;
+    blendPass(matchOrigL, matchOrigR, matchL, matchR, afterPeak);
+  } else {
+    const key = JSON.stringify(trim);
+    if(key === trimCacheKey && trimCacheML){
+      blendPass(trimCacheOL, trimCacheOR, trimCacheML, trimCacheMR, afterPeak);
+    } else {
+      // immediate render first (blend, then both trims fused), then build the
+      // trim cache in the background so later strength moves are pointwise-fast
+      chunkedRun(n, (i0,i1)=>{
+        for(let i=i0;i<i1;i++){
+          let l = doBlend ? matchOrigL[i]*ik + matchL[i]*intensity : matchL[i];
+          let r = doBlend ? matchOrigR[i]*ik + matchR[i]*intensity : matchR[i];
+          if(gg !== 1){ l *= gg; r *= gg; }
+          L[i]=l; R[i]=r;
+        }
+      }, ()=>{
+        if(gen !== renderGen) return endFast();
+        const f1 = makeBiquad(trim[0][0]==="lshelf" ? "lowshelf" : "highshelf", trim[0][1], trim[0][2], trim[0][3], sr);
+        const f2 = trim[1] ? makeBiquad(trim[1][0]==="lshelf" ? "lowshelf" : "highshelf", trim[1][1], trim[1][2], trim[1][3], sr) : null;
+        let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
+        let mx1=0,mx2=0,my1=0,my2=0, nx1=0,nx2=0,ny1=0,ny2=0;
+        chunkedRun(n, (i0,i1)=>{
+          for(let i=i0;i<i1;i++){
+            const x=L[i];
+            let y=f1.b0*x+f1.b1*lx1+f1.b2*lx2-f1.a1*ly1-f1.a2*ly2;
+            lx2=lx1; lx1=x; ly2=ly1; ly1=y;
+            if(f2){ const z=f2.b0*y+f2.b1*mx1+f2.b2*mx2-f2.a1*my1-f2.a2*my2; mx2=mx1; mx1=y; my2=my1; my1=z; y=z; }
+            L[i]=y; const a=y<0?-y:y; if(a>peak) peak=a;
+            const u=R[i];
+            let v=f1.b0*u+f1.b1*rx1+f1.b2*rx2-f1.a1*ry1-f1.a2*ry2;
+            rx2=rx1; rx1=u; ry2=ry1; ry1=v;
+            if(f2){ const w=f2.b0*v+f2.b1*nx1+f2.b2*nx2-f2.a1*ny1-f2.a2*ny2; nx2=nx1; nx1=v; ny2=ny1; ny1=w; v=w; }
+            R[i]=v; const b=v<0?-v:v; if(b>peak) peak=b;
+          }
+        }, ()=>{ if(gen !== renderGen) return endFast(); afterPeak(); }, ()=>gen===renderGen, endFast);
+      }, ()=>gen===renderGen, endFast);
+      buildCacheAfter = key;
+    }
+  }
+
+  // pass 3 (only when needed): soft-limit the few samples that actually peak
+  function afterPeak(){
+    if(gen !== renderGen) return endFast();
+    if(peak > 0.98){
+      chunkedRun(n, (i0,i1)=>{
+        for(let i=i0;i<i1;i++){
+          const x=L[i]; L[i]=(x>0.9||x<-0.9)?softLimit(x):x;
+          const y=R[i]; R[i]=(y>0.9||y<-0.9)?softLimit(y):y;
+        }
+      }, ()=>{ if(gen !== renderGen) return endFast(); guardRender(); afterGain(); }, ()=>gen===renderGen, endFast);
+    } else { guardRender(); afterGain(); }
+  }
+
+  function afterGain(){
+    const buf = audioCtx.createBuffer(2, L.length, sr);
+    buf.getChannelData(0).set(L); buf.getChannelData(1).set(R);
+    MATCHED = { L, R, sr, buffer: buf, intensity, gainDb: g, steps: matchSteps, src };
+    meterWrap.style.display="none"; meter.style.width="0";
+    status.textContent = "Matched version ready \u2014 A/B it below (switching keeps the position).";
+    $("buildbtn").disabled = false; $("fixspin").classList.remove("on");
+    $("fixrow").style.display="none"; $("fixpanel").style.display="block";
+    $("legendMatch").style.display="inline";
+    const trims = [];
+    if(Math.abs(st.bass) > 0.05) trims.push("bass "+(st.bass>0?"+":"")+st.bass.toFixed(1)+" dB");
+    if(Math.abs(st.treble) > 0.05) trims.push("treble "+(st.treble>0?"+":"")+st.treble.toFixed(1)+" dB");
+    $("fixstat").innerHTML =
+      'Matched: <b>'+Math.round(intensity*100)+'% toward "'+esc(refName)+'"</b> \u00b7 '+
+      matchSteps+' corrective EQ moves \u00b7 '+
+      (Math.abs(g)>0.05 ? "loudness "+(g>=0?"+":"")+g.toFixed(1)+" dB (level matched)" : "loudness unchanged") +
+      (trims.length ? " \u00b7 your trim: "+trims.join(", ") : "") +
+      (src===2 ? " \u00b7 <b>render failed</b> - original used" : src===1 ? " \u00b7 full-match fallback" : " \u00b7 render: blend") + ".";
+    if(buildCacheAfter){
+      const ck = buildCacheAfter; buildCacheAfter = null;
+      setTimeout(()=>{
+        if(gen !== renderGen || trimCacheBusy || fastBusy || pendingFast || fullBusy) return;
+        trimCacheBusy = true;
+        trimCacheKey = null;
+        trimCacheOL = matchOrigL ? new Float32Array(n) : null;
+        trimCacheOR = matchOrigL ? new Float32Array(n) : null;
+        trimCacheML = new Float32Array(n); trimCacheMR = new Float32Array(n);
+        trimPair(matchL, matchR, trimCacheML, trimCacheMR, ()=>{
+          const fin = () => {
+            trimCacheBusy = false;
+            if(gen === renderGen && ck === JSON.stringify(trim)) trimCacheKey = ck;
+          };
+          if(matchOrigL) trimPair(matchOrigL, matchOrigR, trimCacheOL, trimCacheOR, fin);
+          else fin();
+        });
+      }, 50);
+    }
+    endFast();
+    selectAB(1);
+    setTimeout(()=>{
+      if(gen !== renderGen || fastBusy || pendingFast) return;
+      computeBandShape(L, R, sr, L.length, null, sh=>{
+        if(gen !== renderGen || !MATCHED) return;
+        MATCHED.shape = sh || null;
+        drawChart(mixShape, refShape, sh || null);
+      });
+    }, 600);
+  }
+}
+
+function pumpFast(){
+  if(fullBusy || fastBusy || !matchL || !mixShape) return;
+  if(!pendingFast) return;
+  pendingFast = false;
+  finishFast(renderGen);
+}
+function scheduleStrength(){
+  clearTimeout(strTimer);
+  strTimer=setTimeout(()=>{
+    if(!mixShape || !refShape) return;
+    if(fullBusy){ pendingFast = true; return; }
+    if(matchL) finishFast(renderGen);
+    else status.textContent = "Build Match first \u2014 after that the strength slider updates the matched audio instantly.";
+  }, 120);
+}
+$("buildbtn").addEventListener("click", buildMatch);
+$("sendTrims").addEventListener("click", ()=>{
+  if(!mixShape || !refShape) return;
+  const dev = refShape.map((v,i)=>v-mixShape[i]);
+  const mean = a => a.reduce((x,y)=>x+y,0)/a.length;
+  const db = (v, cap) => Math.max(1, Math.min(cap, Math.round(v*2)/2));
+  const lo = mean(dev.slice(0,3)), hi = mean(dev.slice(7));
+  const bass = Math.abs(lo) < 1.5 ? 0 : db(lo, 4.5);
+  const treble = Math.abs(hi) < 1.5 ? 0 : db(hi*0.8, 3.5);
+  const fmt = v => (v>0?"+":"")+v.toFixed(1)+" dB";
+  let stored = true;
+  try{ localStorage.setItem("mixmender.trims", JSON.stringify({bass, treble, time:Date.now()})); }
+  catch(err){ stored = false; }
+  status.textContent = stored
+    ? "Trims sent to MixFixer: bass "+fmt(bass)+", treble "+fmt(treble)+" \u2014 open MixFixer and load your mix; the trims are pre-filled."
+    : "Could not store trims (browser storage unavailable) \u2014 note them down: bass "+fmt(bass)+", treble "+fmt(treble)+".";
+});
+$("matchStrength").addEventListener("input", ()=>{ syncStrength($("matchStrength").value); if(MATCHED && !fullBusy) $("fixstat").innerHTML = "Updating matched audio at <b>"+$("matchStrength").value+"%</b> strength ..."; scheduleStrength(); });
+function fastUpdate(){
+  if(fullBusy){ pendingFast = true; return; }
+  finishFast(renderGen);
+}
+function liveTrim(id, out){
+  const v=(+$(id).value)/10; $(out).textContent = (v>0?"+":"")+v.toFixed(1)+" dB";
+  if(MATCHED){ clearTimeout(trimTimer); trimTimer=setTimeout(fastUpdate, 140); }
+}
+$("bassTrim").addEventListener("input", ()=>liveTrim("bassTrim","bassVal"));
+$("trebleTrim").addEventListener("input", ()=>liveTrim("trebleTrim","trebleVal"));
+$("bassTrim").addEventListener("change", ()=>{ if(MATCHED){ clearTimeout(trimTimer); fastUpdate(); } });
+$("trebleTrim").addEventListener("change", ()=>{ if(MATCHED){ clearTimeout(trimTimer); fastUpdate(); } });
+$("loudMatch").addEventListener("change", ()=>{ if(MATCHED) fastUpdate(); });
+
+$("dl").addEventListener("click", ()=>{
+  if(!MATCHED) return;
+  const url = URL.createObjectURL(encodeWav(MATCHED.L, MATCHED.R, MATCHED.sr));
+  const a = document.createElement("a");
+  a.href=url; a.download="refmatch-matched.wav"; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 500);
+});
+
+/* ================= A/B player ================= */
+let srcNode=null, activeAB=1, playing=false, offset=0, startedAt=0, waveOff=null;
+const DUR = ()=> mixBuf ? mixBuf.duration : 0;
+const clampOffset = o => Math.max(0, Math.min(DUR()-0.05, o));
+const fmt = s => Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
+
+function stop(){
+  if(srcNode){ try{ srcNode.stop(); }catch(e){} srcNode.disconnect(); srcNode=null; }
+  playing=false; $("play").innerHTML="&#9654; Play";
+  if(audioCtx) offset = clampOffset(offset);
+}
+function bufferFor(i){ return i===0 ? mixBuf : (MATCHED && MATCHED.buffer); }
+function selectAB(i){
+  if(i===1 && !MATCHED) return;
+  activeAB = i;
+  $("abOrig").classList.toggle("active", i===0);
+  $("abMatch").classList.toggle("active", i===1);
+  const was = playing; stop();
+  if(was) play();
+  pulseHl();
+}
+
+/* which frequency bands does the A/B switch actually change?
+   = corrective EQ steps + trims, scaled by match strength */
+function changedBands(){
+  if(!mixShape || !refShape || !MATCHED) return [];
+  const eff = new Array(10).fill(0);
+  for(const st of buildMatchSteps()){
+    let bi = BANDS.indexOf(st[1]);
+    if(bi < 0) bi = st[1] <= 60 ? 0 : (st[1] >= 10000 ? 9 : 5);
+    eff[bi] += st[3];
+  }
+  const st = currentSettings();
+  eff[0]+=st.bass; eff[1]+=st.bass*0.8; eff[2]+=st.bass*0.5;
+  eff[7]+=st.treble*0.5; eff[8]+=st.treble*0.8; eff[9]+=st.treble;
+  return eff.map((v,i)=>[Math.abs(v)*st.intensity, i])
+    .filter(p=>p[0]>=0.8).sort((a,b)=>b[0]-a[0]).slice(0,3).map(p=>p[1]);
+}
+let hlBands=null, hlTimer=null;
+function pulseHl(){
+  clearTimeout(hlTimer);
+  hlBands = changedBands();
+  drawChart(mixShape, refShape, MATCHED && MATCHED.shape);
+  if(hlBands.length) hlTimer = setTimeout(()=>{
+    hlBands = null;
+    drawChart(mixShape, refShape, MATCHED && MATCHED.shape);
+  }, 1600);
+}
+$("abSwap").addEventListener("click", ()=>{ if(MATCHED) selectAB(1-activeAB); });
+window.addEventListener("keydown", e=>{
+  if(!e || e.code !== "Space" || !MATCHED) return;
+  const t = e.target && e.target.tagName;
+  if(t==="INPUT" || t==="SELECT" || t==="TEXTAREA" || t==="BUTTON") return;
+  if(e.preventDefault) e.preventDefault();
+  selectAB(1-activeAB);
+});
+function play(){
+  const b = bufferFor(activeAB); if(!b) return;
+  if(audioCtx.state==="suspended") audioCtx.resume();
+  stop(); if(!isFinite(offset)) offset = 0;
+  offset = clampOffset(offset);
+  srcNode = audioCtx.createBufferSource();
+  srcNode.buffer = b; srcNode.connect(audioCtx.destination);
+  srcNode.start(0, offset);
+  startedAt = audioCtx.currentTime - offset; playing = true;
+  $("play").innerHTML="&#9646;&#9646; Pause";
+  requestAnimationFrame(tick);
+}
+function pause(){ if(!playing) return; offset = clampOffset(audioCtx.currentTime - startedAt); stop(); }
+$("play").addEventListener("click", ()=>{ playing ? pause() : play(); });
+$("abOrig").addEventListener("click", ()=>selectAB(0));
+$("abMatch").addEventListener("click", ()=>selectAB(1));
+
+function tick(){
+  if(!playing) return;
+  offset = audioCtx.currentTime - startedAt;
+  if(offset >= DUR()){ offset = DUR(); stop(); updateSeekUI(1); return; }
+  updateSeekUI(offset/DUR());
+  requestAnimationFrame(tick);
+}
+
+function buildWaveform(){
+  waveOff=null;
+  if(!mixBuf || !mixBuf.length) return;
+  const W=1200, H=36, mid=H/2,
+        chL=mixBuf.getChannelData(0),
+        chR=mixBuf.numberOfChannels>1 ? mixBuf.getChannelData(1) : chL,
+        n=mixBuf.length, per=n/W, stride=Math.max(1, Math.floor(per/60));
+  const off=document.createElement("canvas"); off.width=W; off.height=H;
+  const c=off.getContext("2d"); c.fillStyle="#4a586c";
+  for(let x=0;x<W;x++){
+    let lo=1, hi=-1;
+    const a=Math.floor(x*per), b=Math.min(n, Math.floor((x+1)*per));
+    for(let i=a;i<b;i+=stride){ const v=(chL[i]+chR[i])/2; if(v<lo)lo=v; if(v>hi)hi=v; }
+    if(hi<lo){ lo=0; hi=0; }
+    c.fillRect(x, mid-hi*(H/2-2), 1, Math.max(1,(hi-lo)*(H/2-2)));
+  }
+  waveOff=off;
+}
+function updateSeekUI(frac){
+  const c=$("waveform").getContext("2d"), W=1200, H=36;
+  c.clearRect(0,0,W,H);
+  if(waveOff) c.drawImage(waveOff,0,0);
+  const x=frac*W;
+  c.fillStyle="rgba(56,217,150,.18)"; c.fillRect(0,0,x,H);
+  c.strokeStyle="#38d996"; c.lineWidth=2;
+  c.beginPath(); c.moveTo(x,0); c.lineTo(x,H); c.stroke();
+  $("time").textContent = fmt(frac*DUR())+" / "+fmt(DUR());
+}
+const seek=$("seek");
+function seekFrac(ev){
+  const r=seek.getBoundingClientRect();
+  return Math.max(0, Math.min(1, (ev.clientX-r.left)/r.width));
+}
+function seekTo(frac, commit){
+  offset = clampOffset(frac*DUR());
+  if(playing && commit) play();
+  else updateSeekUI(offset/DUR());
+}
+let seeking=false;
+seek.addEventListener("pointerdown", ev=>{
+  if(!mixBuf) return;
+  seeking=true; try{ seek.setPointerCapture(ev.pointerId); }catch(err){}
+  seekTo(seekFrac(ev), true);
+});
+seek.addEventListener("pointermove", ev=>{ if(seeking) seekTo(seekFrac(ev), false); });
+seek.addEventListener("pointerup", ev=>{ if(!seeking) return; seeking=false; seekTo(seekFrac(ev), true); });
+seek.addEventListener("pointercancel", ()=>{ seeking=false; });
+</script>
+</body>
+</html>

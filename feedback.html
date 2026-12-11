@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beta Feedback — MixMender</title>
+<meta name="description" content="Tell us what worked, what broke and what you'd love to see in MixMender. Your audio never leaves your browser — this form collects only your feedback.">
+<link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect x="4" y="4" width="112" height="112" rx="26" fill="%23161b23" stroke="%232a3342" stroke-width="3"/><path d="M 18 60 H 34 L 41 47 L 48 68 L 54 55 H 64 L 73 30 L 84 90 L 93 60 H 102" fill="none" stroke="%2338d996" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18" cy="60" r="4.5" fill="%2338d996"/></svg>'>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b23; --panel2:#1d242e; --line:#2a3342;
+    --text:#e8edf4; --muted:#8b97a8; --accent:#38d996; --warn:#f0b429;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:15px/1.7 'Segoe UI',system-ui,-apple-system,sans-serif;padding:0 18px}
+  .wrap{max-width:680px;margin:0 auto}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  header{padding:34px 0 10px;text-align:center}
+  h1{font-size:26px;margin-bottom:4px}
+  .sub{color:var(--muted);font-size:14px;margin-bottom:26px}
+  form{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+  .q{margin-bottom:20px}
+  label,.lbl{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+  .lbl .opt{color:var(--muted);font-weight:400}
+  input[type=text],input[type=email],textarea,select{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--text);font:14px/1.5 inherit;padding:9px 12px}
+  textarea{min-height:90px;resize:vertical}
+  input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent)}
+  .choices{display:grid;gap:6px}
+  .choices label{display:flex;align-items:center;gap:8px;font-weight:400;font-size:14px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 12px;cursor:pointer}
+  .choices label:hover{border-color:var(--accent)}
+  .choices input{accent-color:var(--accent)}
+  .hint{color:var(--muted);font-size:12px;margin-top:6px}
+  .perk{background:rgba(56,217,150,.08);border:1px solid rgba(56,217,150,.35);border-radius:10px;padding:12px 16px;font-size:13.5px;color:var(--text);margin-bottom:20px}
+  .perk b{color:var(--accent)}
+  .btn{display:inline-block;background:var(--accent);color:#0b0e13;font-weight:700;border:none;border-radius:10px;padding:12px 26px;font-size:15px;cursor:pointer}
+  .btn:hover{filter:brightness(1.1)}
+  footer{border-top:1px solid var(--line);margin-top:30px;padding:22px 0 34px;color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Beta Feedback</h1>
+    <div class="sub">Thanks for testing MixMender! Your audio never leaves your browser &mdash; this form collects only your feedback. Takes 2 minutes.</div>
+  </header>
+
+  <div class="perk">&#127881; <b>Early testers get a free desktop license</b> when the paid desktop version launches &mdash; leave your email at the bottom if you want in.</div>
+
+  <form name="beta-feedback" method="POST" data-netlify="true" netlify-honeypot="bot-field">
+    <input type="hidden" name="form-name" value="beta-feedback">
+    <p class="hidden"><label>Don't fill this out: <input name="bot-field"></label></p>
+
+    <div class="q">
+      <label>Which tool did you test?</label>
+      <div class="choices">
+        <label><input type="checkbox" name="tools" value="MixFixer"> MixFixer (diagnose &amp; fix)</label>
+        <label><input type="checkbox" name="tools" value="Genre Snapshot"> Genre Snapshot (A/B mastering styles)</label>
+        <label><input type="checkbox" name="tools" value="Ref Match"> Ref Match (reference track matching)</label>
+        <label><input type="checkbox" name="tools" value="More than one"> More than one</label>
+      </div>
+    </div>
+
+    <div class="q">
+      <label>What kind of music do you make?</label>
+      <input type="text" name="music" required placeholder="e.g. melodic techno, indie rock, lo-fi beats ...">
+      <div class="hint">This helps us tune the genre reference curves.</div>
+    </div>
+
+    <div class="q">
+      <label>Did the tools work technically for you?</label>
+      <div class="choices">
+        <label><input type="radio" name="techwork" value="Yes, everything worked" required> Yes, everything worked</label>
+        <label><input type="radio" name="techwork" value="Mostly, minor issues"> Mostly, minor issues</label>
+        <label><input type="radio" name="techwork" value="Serious problems"> Serious problems &mdash; describe below</label>
+      </div>
+    </div>
+
+    <div class="q">
+      <label>Which browser and device did you use?</label>
+      <input type="text" name="browser" required placeholder="e.g. Chrome on MacBook, Firefox on Windows, Safari on iPhone ...">
+    </div>
+
+    <div class="q">
+      <label>Did the diagnosis and findings make sense for your song?</label>
+      <div class="choices">
+        <label><input type="radio" name="findings" value="Yes, spot on" required> Yes, spot on</label>
+        <label><input type="radio" name="findings" value="Partly"> Partly</label>
+        <label><input type="radio" name="findings" value="No"> No &mdash; explain below</label>
+      </div>
+    </div>
+
+    <div class="q">
+      <span class="lbl">What worked best? <span class="opt">(optional)</span></span>
+      <textarea name="best" placeholder="The thing you'd miss most if it disappeared ..."></textarea>
+    </div>
+
+    <div class="q">
+      <span class="lbl">What was confusing, broken or missing? <span class="opt">(optional)</span></span>
+      <textarea name="broken" placeholder="Anything that slowed you down, surprised you or made you give up ..."></textarea>
+    </div>
+
+    <div class="q">
+      <span class="lbl">Any feature you'd love to see? <span class="opt">(optional)</span></span>
+      <textarea name="feature" placeholder="Even half-formed ideas are welcome ..."></textarea>
+    </div>
+
+    <div class="q">
+      <span class="lbl">Your email, if you'd like a reply or the free desktop license <span class="opt">(optional)</span></span>
+      <input type="email" name="email" placeholder="you@example.com">
+      <div class="hint">Used only for MixMender follow-up &mdash; see the <a href="privacy.html">privacy policy</a>.</div>
+    </div>
+
+    <button class="btn" type="submit">Send feedback</button>
+  </form>
+
+  <footer>
+    <span>&copy; 2026 MixMender</span>
+    <span><a href="index.html">&larr; MixMender</a> &middot; <a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a></span>
+  </footer>
+</div>
+</body>
+</html>

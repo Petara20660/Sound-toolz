@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MixMender — Free browser tools to check, fix and match your mix</title>
+<meta name="description" content="Three free tools that run entirely in your browser: MixFixer diagnoses and fixes your mix, Genre Snapshot A/Bs mastering styles, Ref Match matches your mix to any reference track. No uploads, no account.">
+<link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect x="4" y="4" width="112" height="112" rx="26" fill="%23161b23" stroke="%232a3342" stroke-width="3"/><path d="M 18 60 H 34 L 41 47 L 48 68 L 54 55 H 64 L 73 30 L 84 90 L 93 60 H 102" fill="none" stroke="%2338d996" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18" cy="60" r="4.5" fill="%2338d996"/></svg>'>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b23; --panel2:#1d242e; --line:#2a3342;
+    --text:#e8edf4; --muted:#8b97a8; --accent:#38d996; --warn:#f0b429; --bad:#f0534f;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:15px/1.6 'Segoe UI',system-ui,-apple-system,sans-serif;padding:0 18px}
+  .wrap{max-width:960px;margin:0 auto}
+  a{color:var(--accent);text-decoration:none}
+  h1{font-size:28px;letter-spacing:.5px;display:flex;align-items:center;gap:12px;margin:0 0 4px}
+  h1 .word span{color:var(--accent)}
+  .brand{display:inline-flex;flex-direction:column;align-items:center;width:max-content}
+  .tagline{font-size:11px;letter-spacing:2.6px;color:var(--muted);margin:2px 0 0;text-align:center}
+  header{padding:34px 0 10px}
+  .hero{text-align:center;padding:16px 0 8px}
+  .hero h2{font-size:24px;line-height:1.25;margin:26px 0 12px}
+  @media (min-width:900px){ .hero h2{font-size:26px;white-space:nowrap} }
+  .hero h2 b{color:var(--accent)}
+  .hero p{color:var(--muted);max-width:640px;margin:0 auto 24px;font-size:16px}
+  .cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:10px}
+  .btn{display:inline-block;background:var(--accent);color:#0b0e13;font-weight:600;border-radius:10px;padding:12px 22px;font-size:15px}
+  .btn:hover{filter:brightness(1.1)}
+  .btn.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+  .privacy{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:4px 14px;font-size:12px;color:var(--accent);margin:10px 0 8px}
+  .betabar{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 0 10px 10px;padding:8px 14px;font-size:13px;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .betabar b{color:var(--accent);letter-spacing:1.5px;font-size:11px}
+  .betabar a{color:var(--accent);font-weight:600;white-space:nowrap}
+  section{padding:34px 0}
+  h3.sect{font-size:22px;text-align:center;margin-bottom:6px}
+  p.sectsub{color:var(--muted);text-align:center;max-width:620px;margin:0 auto 26px}
+  .tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+  .tool{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column}
+  .tool h4{font-size:19px;margin-bottom:2px}
+  .tool h4 span{color:var(--accent)}
+  .tool .tl{font-size:10px;letter-spacing:2.2px;color:var(--muted);margin-bottom:12px}
+  .tool p{color:var(--muted);font-size:14px;margin-bottom:14px}
+  .tool ul{list-style:none;margin-bottom:18px}
+  .tool li{font-size:13.5px;color:var(--text);padding:3px 0 3px 22px;position:relative}
+  .tool li::before{content:"\2713";position:absolute;left:0;color:var(--accent)}
+  .tool .open{margin-top:auto;display:inline-block;text-align:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 16px;font-weight:600;color:var(--text)}
+  .tool .open:hover{border-color:var(--accent);color:var(--accent)}
+  .tool.featured{border-color:var(--accent)}
+  .tool .flag{display:inline-block;background:rgba(56,217,150,.12);color:var(--accent);font-size:11px;border-radius:12px;padding:2px 10px;margin-bottom:10px}
+  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;counter-reset:step}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .step .n{color:var(--accent);font-size:13px;letter-spacing:2px;margin-bottom:8px}
+  .step h4{font-size:16px;margin-bottom:6px}
+  .step p{color:var(--muted);font-size:14px}
+  .video{max-width:760px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;text-align:center}
+  .video video{width:100%;border-radius:10px;display:block}
+  .video p{color:var(--muted);font-size:13px;margin-top:10px}
+  .why{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+  .why .w{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;max-width:820px;margin:0 auto}
+  .cmp{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+  .cmp.pro{border-color:var(--accent)}
+  .cmp h4{font-size:16px;margin-bottom:12px}
+  .cmp h4 em{font-size:12px;color:var(--warn);font-style:normal}
+  .cmp ul{list-style:none}
+  .cmp li{font-size:14px;color:var(--muted);padding:4px 0 4px 22px;position:relative}
+  .cmp li::before{content:"\2713";position:absolute;left:0;color:var(--accent)}
+  .cmp.pro li{color:var(--text)}
+  .why h4{font-size:16px;margin-bottom:6px}
+  .why p{color:var(--muted);font-size:14px}
+  details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:10px;max-width:760px;margin-left:auto;margin-right:auto}
+  summary{cursor:pointer;font-weight:600}
+  details p{color:var(--muted);font-size:14px;margin-top:8px}
+  .signup{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px 22px;max-width:640px;margin:0 auto;text-align:center}
+  .signup h4{font-size:18px;margin-bottom:6px}
+  .signup p{color:var(--muted);font-size:13.5px;margin-bottom:14px}
+  .signup form{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .signup input[type=email]{background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 14px;font-size:14px;min-width:240px;flex:1 1 240px}
+  .signup input[type=email]:focus{outline:none;border-color:var(--accent)}
+  .signup .hp{position:absolute;left:-9999px;opacity:0}
+  .signup .note{font-size:12px;margin:12px 0 0}
+  .signup .ok{display:none;background:rgba(56,217,150,.12);border:1px solid var(--accent);border-radius:10px;color:var(--accent);font-weight:600;padding:12px 16px;font-size:14px}
+  .signup .err{display:none;color:var(--bad);font-size:13px;margin:10px 0 0}
+  .endcta{text-align:center}
+  footer{border-top:1px solid var(--line);margin-top:30px;padding:22px 0 34px;color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="betabar"><b>BETA</b><span>This site is in open beta — found a bug or have an idea? <a href="feedback.html">Tell us what to fix &rarr;</a></span></div>
+
+  <header>
+    <div class="brand">
+      <h1>
+        <svg class="mark" viewBox="0 0 120 120" width="44" height="44" aria-hidden="true">
+          <rect x="4" y="4" width="112" height="112" rx="26" fill="#161b23" stroke="#2a3342" stroke-width="3"/>
+          <path d="M 18 60 H 34 L 41 47 L 48 68 L 54 55 H 64 L 73 30 L 84 90 L 93 60 H 102"
+                fill="none" stroke="url(#mm-wave)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="18" cy="60" r="4.5" fill="#38d996"/>
+          <defs>
+            <linearGradient id="mm-wave" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#38d996"/><stop offset="0.6" stop-color="#38d996"/><stop offset="1" stop-color="#f0b429"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <span class="word">Mix<span>Mender</span></span>
+      </h1>
+      <div class="tagline">CHECK &middot; FIX &middot; MATCH</div>
+    </div>
+  </header>
+
+  <div class="hero">
+    <h2>Your mix, checked by a <b>second pair of ears</b> — before you release it.</h2>
+    <p>MixMender is a set of free tools that run entirely in your browser. They listen to your mix the way an experienced engineer would: point out what sticks out against your genre, fix it, and match it to the songs you love. No uploads, no account, no waiting.</p>
+    <div class="cta">
+      <a class="btn" href="mixfixer.html">Diagnose &amp; fix your mix</a>
+      <a class="btn ghost" href="ref-match.html">Match a reference track</a>
+    </div>
+    <div class="privacy">&#128274; 100% in your browser — your audio never leaves your device</div>
+  </div>
+
+  <section id="tools">
+    <h3 class="sect">Three tools, one workflow</h3>
+    <p class="sectsub">Start with a diagnosis, hear the fix, then compare against a commercial reference — all in the same visual language, all free. Every tool ships with a built-in demo track (synthesized on your device, no download needed), and you can drop your files anywhere in the window.</p>
+    <div class="tools">
+
+      <div class="tool featured">
+        <span class="flag">&#9733; Most popular</span>
+        <h4 class="word">Mix<span>Fixer</span></h4>
+        <div class="tl">MIX &middot; DIAGNOSE &middot; FIX</div>
+        <p>Upload a finished stereo mix and get a plain-English diagnosis of what sticks out against your genre's tonal balance — then Apply Auto-Fix renders a corrected version in seconds.</p>
+        <ul>
+          <li>16 genre reference curves</li>
+          <li>LUFS, peak, correlation over time</li>
+          <li>One-click fix with adjustable strength</li>
+          <li>Streaming / Club / Vinyl Safe targets — with the target curve drawn on the chart</li>
+          <li>Equal-loudness A/B compare</li>
+        </ul>
+        <a class="open" href="mixfixer.html">Open MixFixer &rarr;</a>
+      </div>
+
+      <div class="tool">
+        <h4 class="word">Genre <span>Snapshot</span></h4>
+        <div class="tl">STYLE &middot; A/B &middot; EXPORT</div>
+        <p>Hear your mix through three instant mastering styles — Streaming Pop, Club Loud and Vinyl Safe — with a per-genre EQ flavor, A/B'd in sync while the song keeps playing.</p>
+        <ul>
+          <li>Three mastering styles at once</li>
+          <li>16 genre flavors</li>
+          <li>Synced A/B with waveform seek</li>
+          <li>Export any snapshot as WAV</li>
+        </ul>
+        <a class="open" href="genre-snapshot.html">Open Genre Snapshot &rarr;</a>
+      </div>
+
+      <div class="tool">
+        <h4 class="word">Ref<span>Match</span></h4>
+        <div class="tl">MATCH &middot; A/B &middot; EXPORT</div>
+        <p>Drop in your mix plus any commercial track you love. Ref Match measures the tonal difference and builds a corrective EQ that moves your mix toward that sound.</p>
+        <ul>
+          <li>Works with any reference track</li>
+          <li>Plain-English band differences</li>
+          <li>Match strength 0–100%, sample-accurate</li>
+          <li>Optional loudness matching</li>
+        </ul>
+        <a class="open" href="ref-match.html">Open Ref Match &rarr;</a>
+      </div>
+
+    </div>
+  </section>
+
+  <section id="how">
+    <h3 class="sect">How it works</h3>
+    <p class="sectsub">No installs, no plugins, no sign-up. Everything happens on your own device.</p>
+    <div class="steps">
+      <div class="step"><div class="n">01</div><h4>Drop in your mix</h4><p>Any finished stereo WAV or MP3, dropped anywhere in the window. No file handy? Every tool has a Try a demo track button. The file is decoded locally — it never leaves your browser.</p></div>
+      <div class="step"><div class="n">02</div><h4>Read the diagnosis</h4><p>The tools measure loudness, tonal balance, dynamics and stereo correlation, then explain the findings in plain English — no EQ jargon required.</p></div>
+      <div class="step"><div class="n">03</div><h4>Fix, match, export</h4><p>Apply the suggested fix, A/B it against the original in sync, fine-tune with strength and trims, and download the corrected WAV.</p></div>
+    </div>
+  </section>
+
+  <section id="demo">
+    <h3 class="sect">See MixMender in action</h3>
+    <p class="sectsub">A 47-second walkthrough with a real song: diagnosis and auto-fix, three mastering-style A/Bs, and reference matching.</p>
+    <div class="video">
+      <video controls preload="metadata" playsinline>
+        <source src="media/mixmender-demo.webm" type="video/webm">
+        <source src="media/mixmender-demo.mp4" type="video/mp4">
+        <source src="https://raw.githubusercontent.com/Petara20660/Sound-toolz/vibe/mix-tools-a14ada/media/mixmender-demo.webm" type="video/webm"
+                onerror="document.getElementById('vidfail').style.display='block'">
+        <source src="https://raw.githubusercontent.com/Petara20660/Sound-toolz/vibe/mix-tools-a14ada/media/mixmender-demo.mp4" type="video/mp4"
+                onerror="document.getElementById('vidfail').style.display='block'">
+      </video>
+      <p>Real analysis and a real fix render of the demo track — nothing staged.</p>
+      <p id="vidfail" style="display:none">The video could not be played from this page — download it instead: <a href="https://raw.githubusercontent.com/Petara20660/Sound-toolz/vibe/mix-tools-a14ada/media/mixmender-demo.mp4">MP4</a> or <a href="https://raw.githubusercontent.com/Petara20660/Sound-toolz/vibe/mix-tools-a14ada/media/mixmender-demo.webm">WebM</a>.</p>
+    </div>
+  </section>
+
+  <section id="why">
+    <h3 class="sect">Why MixMender</h3>
+    <div class="why">
+      <div class="w"><h4>Private by design</h4><p>Your audio is decoded, analyzed and rendered locally with the Web Audio API. There is no server to upload to — the tools work even offline once loaded.</p></div>
+      <div class="w"><h4>Honest numbers</h4><p>LUFS-style loudness, true-ish peaks and band spectra are measured, not guessed — and the tools tell you when a value is an estimate.</p></div>
+      <div class="w"><h4>Guidance, not autopilot</h4><p>The fix is a starting point you stay in control of: every correction is adjustable from 0% (untouched original) to 100% (full correction).</p></div>
+      <div class="w"><h4>Free today, apps tomorrow</h4><p>The browser tools are free. Desktop and mobile versions with the same engines are planned as one-time purchases — no subscriptions.</p></div>
+    </div>
+  </section>
+
+  <section id="apps">
+    <h3 class="sect">Free in your browser. Yours on desktop.</h3>
+    <p class="sectsub">The browser tools are free — today and always. The planned desktop and mobile apps are one-time purchases: pay once, own it forever, no subscriptions.</p>
+    <div class="compare">
+      <div class="cmp">
+        <h4>Browser &mdash; free</h4>
+        <ul>
+          <li>All three tools, full diagnosis and fix</li>
+          <li>One song at a time</li>
+          <li>16-bit WAV export</li>
+          <li>Runs anywhere, nothing to install</li>
+        </ul>
+      </div>
+      <div class="cmp pro">
+        <h4>Desktop &amp; mobile &mdash; one-time purchase <em>(planned)</em></h4>
+        <ul>
+          <li>Works fully offline, lives in your dock or home screen</li>
+          <li>Batch mode: process a whole folder of songs</li>
+          <li>24-bit WAV plus MP3 and FLAC export</li>
+          <li>Saved presets, full EQ editor, more genres</li>
+          <li>Native speed for long tracks &mdash; and a plugin version is on the roadmap</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="notify">
+    <h3 class="sect">Get notified</h3>
+    <p class="sectsub">Desktop and mobile apps are coming as one-time purchases. Leave your email and we&rsquo;ll tell you when they launch &mdash; and when new tools land in the browser.</p>
+    <div class="signup">
+      <form id="notifyForm" name="early-access" method="POST" netlify netlify-honeypot="bot-field" action="/">
+        <p class="hp" hidden><label>Don&rsquo;t fill this out: <input name="bot-field"></label></p>
+        <input type="email" name="email" placeholder="you@studio.com" required aria-label="Email address">
+        <button type="submit" class="btn">Notify me</button>
+      </form>
+      <p class="ok" id="notifyOk">&#10003; You&rsquo;re on the list &mdash; see you at launch!</p>
+      <p class="err" id="notifyErr">Something went wrong. Please try again, or email us directly.</p>
+      <p class="note">No spam, no sharing of your address &mdash; launch news only. Unsubscribe anytime. See <a href="privacy.html">Privacy</a>.</p>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h3 class="sect">Questions</h3>
+    <details open><summary>Is my music uploaded anywhere?</summary><p>No. All three tools decode and process audio with the Web Audio API inside your browser tab. Nothing is transmitted, stored or analyzed on a server.</p></details>
+    <details><summary>What file formats can I use?</summary><p>Any stereo WAV or MP3 your browser can decode. The corrected versions are exported as standard 16-bit WAV files.</p></details>
+    <details><summary>Are the tools really free?</summary><p>Yes — all three browser tools are free to use, with no account. Later, polished desktop and mobile apps will be sold as one-time purchases; the browser tools stay free.</p></details>
+    <details><summary>Is this a replacement for a mastering engineer?</summary><p>No. It is a fast second opinion that catches obvious issues and gets you 90% of the way there. The tools themselves remind you to trust your ears and monitors first.</p></details>
+    <details><summary>Do the findings apply to my genre?</summary><p>MixFixer and Genre Snapshot use tonal-balance reference curves for 16 genres — from Pop and Hip-Hop to Drum &amp; Bass and Classical. Ref Match works with any reference track, no genre needed.</p></details>
+  </section>
+
+  <section class="endcta">
+    <h3 class="sect">Ready to hear the difference?</h3>
+    <p class="sectsub">Pick a tool and drop in a mix — it takes about thirty seconds.</p>
+    <div class="cta">
+      <a class="btn" href="mixfixer.html">Open MixFixer</a>
+      <a class="btn ghost" href="genre-snapshot.html">Genre Snapshot</a>
+      <a class="btn ghost" href="ref-match.html">Ref Match</a>
+    </div>
+  </section>
+
+  <footer>
+    <span>&copy; 2026 MixMender &mdash; free browser tools for producers</span>
+    <span><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; Site build 1.1 (2026-12-11b)</span>
+  </footer>
+
+</div>
+<script>
+(function(){
+  var f=document.getElementById('notifyForm');
+  if(!f)return;
+  f.addEventListener('submit',function(e){
+    e.preventDefault();
+    var d=new URLSearchParams(new FormData(f));
+    fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:d.toString()})
+      .then(function(r){if(r.ok){f.style.display='none';document.getElementById('notifyOk').style.display='block';}else{document.getElementById('notifyErr').style.display='block';}})
+      .catch(function(){document.getElementById('notifyErr').style.display='block';});
+  });
+})();
+</script>
+</body>
+</html>
