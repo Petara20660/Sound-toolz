@@ -73,6 +73,16 @@
   details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:10px;max-width:760px;margin-left:auto;margin-right:auto}
   summary{cursor:pointer;font-weight:600}
   details p{color:var(--muted);font-size:14px;margin-top:8px}
+  .signup{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px 22px;max-width:640px;margin:0 auto;text-align:center}
+  .signup h4{font-size:18px;margin-bottom:6px}
+  .signup p{color:var(--muted);font-size:13.5px;margin-bottom:14px}
+  .signup form{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .signup input[type=email]{background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 14px;font-size:14px;min-width:240px;flex:1 1 240px}
+  .signup input[type=email]:focus{outline:none;border-color:var(--accent)}
+  .signup .hp{position:absolute;left:-9999px;opacity:0}
+  .signup .note{font-size:12px;margin:12px 0 0}
+  .signup .ok{display:none;background:rgba(56,217,150,.12);border:1px solid var(--accent);border-radius:10px;color:var(--accent);font-weight:600;padding:12px 16px;font-size:14px}
+  .signup .err{display:none;color:var(--bad);font-size:13px;margin:10px 0 0}
   .endcta{text-align:center}
   footer{border-top:1px solid var(--line);margin-top:30px;padding:22px 0 34px;color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 </style>
@@ -223,6 +233,21 @@
     </div>
   </section>
 
+  <section id="notify">
+    <h3 class="sect">Get notified</h3>
+    <p class="sectsub">Desktop and mobile apps are coming as one-time purchases. Leave your email and we&rsquo;ll tell you when they launch &mdash; and when new tools land in the browser.</p>
+    <div class="signup">
+      <form id="notifyForm" name="early-access" method="POST" netlify netlify-honeypot="bot-field" action="/">
+        <p class="hp" hidden><label>Don&rsquo;t fill this out: <input name="bot-field"></label></p>
+        <input type="email" name="email" placeholder="you@studio.com" required aria-label="Email address">
+        <button type="submit" class="btn">Notify me</button>
+      </form>
+      <p class="ok" id="notifyOk">&#10003; You&rsquo;re on the list &mdash; see you at launch!</p>
+      <p class="err" id="notifyErr">Something went wrong. Please try again, or email us directly.</p>
+      <p class="note">No spam, no sharing of your address &mdash; launch news only. Unsubscribe anytime. See <a href="privacy.html">Privacy</a>.</p>
+    </div>
+  </section>
+
   <section id="faq">
     <h3 class="sect">Questions</h3>
     <details open><summary>Is my music uploaded anywhere?</summary><p>No. All three tools decode and process audio with the Web Audio API inside your browser tab. Nothing is transmitted, stored or analyzed on a server.</p></details>
@@ -244,9 +269,22 @@
 
   <footer>
     <span>&copy; 2026 MixMender &mdash; free browser tools for producers</span>
-    <span><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; Site build 1.1 (2026-12-11a)</span>
+    <span><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; Site build 1.1 (2026-12-11b)</span>
   </footer>
 
 </div>
+<script>
+(function(){
+  var f=document.getElementById('notifyForm');
+  if(!f)return;
+  f.addEventListener('submit',function(e){
+    e.preventDefault();
+    var d=new URLSearchParams(new FormData(f));
+    fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:d.toString()})
+      .then(function(r){if(r.ok){f.style.display='none';document.getElementById('notifyOk').style.display='block';}else{document.getElementById('notifyErr').style.display='block';}})
+      .catch(function(){document.getElementById('notifyErr').style.display='block';});
+  });
+})();
+</script>
 </body>
 </html>
