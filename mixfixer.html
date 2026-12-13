@@ -205,14 +205,14 @@
           <input type="range" id="outTrim" min="-60" max="60" value="0"><b id="outVal">0.0 dB</b>
         </label>
         <button class="pbtn" id="resetSug" title="Back to the suggested settings">&#8634; Suggested</button>
-        <span class="fixhint">Trims, low cut, width and output all work after fixing — everything updates almost instantly.</span>
+        <span class="fixhint">Trims, low cut, width and output all work in real time while the fix plays — every change is instant, with no re-render wait.</span>
       </div>
       <div class="fixstat" id="fixstat"></div>
     </div>
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11e)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11f)</span>
   </div>
 </div>
 
@@ -399,7 +399,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-11e)");
+console.info("MixFixer build: trim-presets (2026-12-11f)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -744,6 +744,7 @@ let lastBuffer=null, FIX=null;
 
 function resetFix(){
   FIX=null; eqL=null; eqR=null; eqOrigL=null; eqOrigR=null; eqBands=0; eqLufs=-70; eqGainFull=0;
+  eqStepsAll=null; teardownFixChain();
   fastL=null; fastR=null; fixBuf=null;
   renderGen++; fullRenderBusy=false; fullRenderAt=0; pendingFast=false; fastBusy=false; fastBusyAt=0;
   clearTimeout(trimTimer); clearTimeout(strTimer);
@@ -831,7 +832,7 @@ function renderFix(steps, chL, chR, sr, onProgress, inPlace){
    0% = exactly the untouched original, 100% = the -14 LUFS target. The full
    correction is cached in eqGainFull at full render, so slider moves never
    re-measure loudness. */
-let eqL=null, eqR=null, eqOrigL=null, eqOrigR=null, eqSr=0, eqBands=0, eqLufs=-70, eqGainFull=0, eqVinyl=false,
+let eqL=null, eqR=null, eqOrigL=null, eqOrigR=null, eqSr=0, eqBands=0, eqLufs=-70, eqGainFull=0, eqVinyl=false, eqStepsAll=null,
     renderGen=0, fullRenderBusy=false, fullRenderAt=0, pendingFast=false, fastBusy=false, fastBusyAt=0, trimTimer=null, strTimer=null;
 /* watchdog: a fast update should never take longer than a few seconds even on a
    10-minute track - if the busy flag is somehow stuck (render chain died without
@@ -859,6 +860,7 @@ function renderFixVersion(){
   if(!lastMetrics || !lastBuffer || (fullRenderBusy && !fullRenderStuck())) return;
   if(fullRenderBusy){ console.warn("MixFixer: full render watchdog reset after", Date.now()-fullRenderAt, "ms"); fullRenderBusy = false; }
   const gen = ++renderGen;
+  chainDirty = true;
   fullRenderBusy = true; fullRenderAt = Date.now();
   const sr = lastBuffer.sampleRate,
         chL = finiteOrZero(lastBuffer.getChannelData(0)),
@@ -868,7 +870,7 @@ function renderFixVersion(){
   $("applyfix").disabled = true;
   status.textContent = "Rendering fixed version ...";
   let curL = Float32Array.from(chL), curR = Float32Array.from(chR),
-      shapeCur = lastMetrics.shape, totalSteps = 0, iter = 0;
+      shapeCur = lastMetrics.shape, totalSteps = 0, iter = 0, collected = [];
 
   const abort = () => { fullRenderBusy = false; fullRenderAt = 0; $("fixspin").classList.remove("on"); };
 
@@ -938,7 +940,7 @@ function renderFixVersion(){
              : (iter === 2 && vt === "vinyl" ? vinylSteps() : null);
     if(!st || !st.length){
       eqL = curL; eqR = curR; eqSr = sr; eqBands = totalSteps;
-      eqVinyl = vt === "vinyl";
+      eqStepsAll = collected; eqVinyl = vt === "vinyl";
       eqOrigL = chL; eqOrigR = chR;
       measureLoudnessAsync(eqL, eqR, sr, lufs=>{
         if(gen !== renderGen) return abort();
@@ -949,6 +951,7 @@ function renderFixVersion(){
       }, ()=>gen===renderGen, abort);
       return;
     }
+    collected = collected.concat(st);
     totalSteps += st.length;
     runSteps(st, 0);
   }
@@ -1090,7 +1093,7 @@ function finishFast(gen, intensity){
     FIX = { L, R, sr, buffer: buf, lufs: lufsF, shape: (FIX && FIX.shape) || lastMetrics.shape, gainDb: g, bands: eqBands, intensity };
     meterWrap.style.display="none"; meter.style.width="0";
     const mn=$("memnote"); if(mn) mn.style.display="none";
-    status.textContent = "Fixed version ready \u2014 A/B it below (switching keeps the position).";
+    if(!playing) status.textContent = "Fixed version ready \u2014 A/B it below (switching keeps the position).";
     $("applyfix").disabled = false; $("fixspin").classList.remove("on");
     $("fixrow").style.display="none"; $("fixpanel").style.display="block";
     $("legendFixed").style.display="inline";
@@ -1109,7 +1112,13 @@ function finishFast(gen, intensity){
       (eqVinyl ? " \u00b7 <b>vinyl safe</b>: 30 Hz highpass + bass-mono below 150 Hz" : "") +
       (src===2 ? " \u00b7 <b>fix render failed</b> - original level used" : src===1 ? " \u00b7 blend fallback" : " \u00b7 render: blend") + ".";
     endFast();
-    selectAB(1);
+    // live preview is already audible - only jump to Fixed when nothing is playing
+    if(!playing && activeAB !== 1) selectAB(1);
+    if(playing && activeAB === 1 && srcNode && chainDirty){
+      try{ srcNode.disconnect(); }catch(e){}
+      const ch = buildFixChain();
+      if(ch) srcNode.connect(ch.in); else { stop(); play(); }
+    }
     // refresh the before/after spectrum overlay in the background; skip when the
     // user is still moving sliders - the next settled render schedules its own
     setTimeout(()=>{
@@ -1149,11 +1158,116 @@ function stop(){
   if(audioCtx) offset = clampOffset(offset);
 }
 function bufferFor(i){ return i===0 ? lastBuffer : (FIX && FIX.buffer); }
+
+/* ---- Real-time fix preview (native Web Audio nodes) ----
+   While the Fixed side plays, slider moves only change filter/gain node
+   parameters on the audio thread: no offline re-render, no buffer rebuild,
+   no playback restart. The offline fast render still runs when a slider is
+   released, to refresh the export WAV, the LUFS estimate and the chart. */
+let fixChain = null, chainDirty = true;
+function teardownFixChain(){
+  if(!fixChain) return;
+  for(const n of fixChain.all){ try{ n.disconnect(); }catch(e){} }
+  fixChain = null; chainDirty = true;
+}
+function liveChain(){ return (playing && activeAB===1 && fixChain && !chainDirty) ? fixChain : null; }
+function setParam(p, v){
+  if(p.setTargetAtTime && audioCtx) p.setTargetAtTime(v, audioCtx.currentTime, 0.02);
+  else p.value = v;
+}
+function liveSetStrength(){
+  const ch = liveChain(); if(!ch) return;
+  const inten = (+$("fixStrength2").value)/100;
+  const g = inten * (typeof eqGainFull === "number" ? eqGainFull : 0);
+  setParam(ch.gNode.gain, Math.abs(g) > 0.001 ? Math.pow(10, g/20) : 1);
+  for(const e of ch.eq) setParam(e.node.gain, e.g0 * inten);
+}
+function liveSetFine(){
+  const ch = liveChain(); if(!ch) return;
+  const st = currentSettings();
+  const wS = (typeof st.width === "number") ? st.width : 1;
+  setParam(ch.cut.frequency, st.lowCut ? st.lowCut + 20 : 20);
+  setParam(ch.bass.gain, st.bass);
+  setParam(ch.treb.gain, st.treble);
+  setParam(ch.sideGain.gain, wS);
+  setParam(ch.outNode.gain, Math.pow(10, (st.out || 0)/20));
+}
+function buildFixChain(){
+  if(!audioCtx) return null;
+  teardownFixChain();
+  const ctx = audioCtx, st = currentSettings(),
+        inten = (+$("fixStrength2").value)/100,
+        g = inten * (typeof eqGainFull === "number" ? eqGainFull : 0);
+  const all = [], eq = [];
+  const mk = type => { const n = ctx.createBiquadFilter(); n.type = type; all.push(n); return n; };
+  const inNode = ctx.createGain(); all.push(inNode);
+  let head = inNode;
+  const link = n => { head.connect(n); head = n; };
+  // corrective EQ cached from the full render, gains scaled by strength
+  for(const s of (eqStepsAll || [])){
+    if(s[0] === "bassmono") continue;
+    const n = mk(s[0]==="peak" ? "peaking" : s[0]==="lshelf" ? "lowshelf" : s[0]==="hshelf" ? "highshelf" : "highpass");
+    n.frequency.value = s[1]; n.Q.value = s[2] || 0.707;
+    const g0 = s[3] || 0; n.gain.value = g0 * inten;
+    eq.push({ node: n, g0 }); link(n);
+  }
+  const gNode = ctx.createGain(); all.push(gNode);
+  gNode.gain.value = Math.abs(g) > 0.001 ? Math.pow(10, g/20) : 1;
+  link(gNode);
+  const bass = mk("lowshelf");  bass.frequency.value = 100;  bass.Q.value = 0.707; bass.gain.value = st.bass;   link(bass);
+  const treb = mk("highshelf"); treb.frequency.value = 8000; treb.Q.value = 0.707; treb.gain.value = st.treble; link(treb);
+  const cut  = mk("highpass");  cut.frequency.value = st.lowCut ? st.lowCut + 20 : 20; cut.Q.value = 0.707; link(cut);
+  // mid/side width matrix (+ vinyl bass-mono: highpass the side signal below 150 Hz)
+  const wS = (typeof st.width === "number") ? st.width : 1;
+  const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+  const mid = ctx.createGain(), side = ctx.createGain(),
+        ml = ctx.createGain(), mr = ctx.createGain(),
+        sl = ctx.createGain(), srg = ctx.createGain();
+  ml.gain.value = 0.5; mr.gain.value = 0.5; sl.gain.value = 0.5; srg.gain.value = -0.5;
+  all.push(split, merge, mid, side, ml, mr, sl, srg);
+  link(split);
+  split.connect(ml, 0); split.connect(mr, 1);
+  split.connect(sl, 0); split.connect(srg, 1);
+  ml.connect(mid); mr.connect(mid);
+  let sideHead = side; sl.connect(sideHead); srg.connect(sideHead);
+  if(eqVinyl){
+    const hp = mk("highpass"); hp.frequency.value = 150; hp.Q.value = 0.707;
+    sideHead.connect(hp); sideHead = hp;
+  }
+  const sideGain = ctx.createGain(); sideGain.gain.value = wS; all.push(sideGain);
+  sideHead.connect(sideGain);
+  const inv = ctx.createGain(); inv.gain.value = -1; all.push(inv);
+  sideGain.connect(inv);
+  // out L = mid + side*wS, out R = mid - side*wS
+  mid.connect(merge, 0, 0); sideGain.connect(merge, 0, 0);
+  mid.connect(merge, 0, 1); inv.connect(merge, 0, 1);
+  head = merge;
+  const outNode = ctx.createGain(); all.push(outNode);
+  outNode.gain.value = Math.pow(10, (st.out || 0)/20);
+  link(outNode);
+  const sh = ctx.createWaveShaper(); all.push(sh); sh.oversample = "4x";
+  const NC = 4096, curve = new Float32Array(NC);
+  for(let i=0;i<NC;i++){ const x = i/(NC-1)*2 - 1; curve[i] = Math.abs(x) > 0.9 ? softLimit(x) : x; }
+  sh.curve = curve;
+  link(sh);
+  head.connect(cmpGain || ctx.destination);
+  fixChain = { in: inNode, all, eq, gNode, bass, treb, cut, sideGain, outNode };
+  chainDirty = false;
+  return fixChain;
+}
 function selectAB(i){
   if(i===1 && !FIX) return;
   activeAB = i;
   $("abOrig").classList.toggle("active", i===0);
   $("abFixed").classList.toggle("active", i===1);
+  if(playing && srcNode){
+    // seamless A/B: re-route the running source, playback position untouched
+    try{ srcNode.disconnect(); }catch(e){}
+    if(i===1){
+      const ch = (chainDirty || !fixChain) ? buildFixChain() : fixChain;
+      if(ch){ srcNode.connect(ch.in); updateCmpGain(); return; }
+    } else { srcNode.connect(cmpGain); updateCmpGain(); return; }
+  }
   const was = playing; stop();
   if(was) play();
 }
@@ -1168,14 +1282,24 @@ function updateCmpGain(){
   else cmpGain.gain.value = g;
 }
 function play(){
-  const b = bufferFor(activeAB); if(!b) return;
+  if(!lastBuffer) return;
   if(audioCtx.state==="suspended") audioCtx.resume();
   stop(); if(!isFinite(offset)) offset = 0;
   offset = clampOffset(offset);
-  srcNode = audioCtx.createBufferSource();
   cmpGain = cmpGain || audioCtx.createGain();
   cmpGain.connect(audioCtx.destination);
-  srcNode.buffer = b; srcNode.connect(cmpGain);
+  srcNode = audioCtx.createBufferSource();
+  srcNode.buffer = lastBuffer;
+  let live = false;
+  if(activeAB===1 && FIX){
+    const ch = (chainDirty || !fixChain) ? buildFixChain() : fixChain;
+    if(ch){ srcNode.connect(ch.in); live = true; }
+  }
+  if(!live){
+    const fb = bufferFor(activeAB);
+    if(activeAB===1 && fb) srcNode.buffer = fb; // fallback: cached offline render
+    srcNode.connect(cmpGain);
+  }
   updateCmpGain();
   srcNode.start(0, offset);
   startedAt = audioCtx.currentTime - offset; playing = true;
@@ -1241,7 +1365,7 @@ function scheduleStrength(){
     else status.textContent = "Apply Auto-Fix first \u2014 after that the strength slider updates the fixed audio instantly.";
   }, 120);
 }
-$("fixStrength2").addEventListener("input", ()=>{ syncStrength($("fixStrength2").value); if(FIX && !fullRenderBusy) $("fixstat").innerHTML = "Updating fixed audio at <b>"+$("fixStrength2").value+"%</b> strength ..."; scheduleStrength(); });
+$("fixStrength2").addEventListener("input", ()=>{ syncStrength($("fixStrength2").value); liveSetStrength(); if(FIX && !fullRenderBusy && !liveChain()) $("fixstat").innerHTML = "Updating fixed audio at <b>"+$("fixStrength2").value+"%</b> strength ..."; scheduleStrength(); });
 function fastUpdate(){
   if(fastBusyStuck()){ console.warn("MixFixer: fast update watchdog reset after", Date.now()-fastBusyAt, "ms"); fastBusy = false; }
   if(fullRenderStuck()){ console.warn("MixFixer: full render watchdog reset after", Date.now()-fullRenderAt, "ms"); fullRenderBusy = false; }
@@ -1250,6 +1374,7 @@ function fastUpdate(){
 }
 function liveTrim(id, out){
   const v=(+$(id).value)/10; $(out).textContent = (v>0?"+":"")+v.toFixed(1)+" dB";
+  liveSetFine();
   if(FIX){ clearTimeout(trimTimer); trimTimer=setTimeout(fastUpdate, 140); }
 }
 $("bassTrim").addEventListener("input", ()=>liveTrim("bassTrim","bassVal"));
@@ -1258,7 +1383,8 @@ $("bassTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer);
 $("trebleTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
 function liveFine(fmt){
   fmt();
-  if(FIX && !fullRenderBusy) $("fixstat").innerHTML = "Updating fixed audio &hellip;";
+  liveSetFine();
+  if(FIX && !fullRenderBusy && !liveChain()) $("fixstat").innerHTML = "Updating fixed audio &hellip;";
   if(FIX){ clearTimeout(trimTimer); trimTimer=setTimeout(fastUpdate, 140); }
 }
 $("lowCut").addEventListener("input", ()=>liveFine(()=>{ const v=+$("lowCut").value; $("lowCutVal").textContent = v ? (v+20)+" Hz" : "Off"; }));
@@ -1275,6 +1401,7 @@ $("resetSug").addEventListener("click", ()=>{
   $("lowCut").value = sug.lowCut; $("lowCutVal").textContent = sug.lowCut ? (sug.lowCut+20)+" Hz" : "Off";
   $("fixWidth").value = sug.width; $("fixWidthVal").textContent = sug.width+"%";
   $("outTrim").value = sug.out; $("outVal").textContent = ((sug.out/10)>0?"+":"")+(sug.out/10).toFixed(1)+" dB";
+  liveSetStrength(); liveSetFine();
   if(FIX){ clearTimeout(trimTimer); fastUpdate(); }
 });
 $("play").addEventListener("click", ()=> playing ? pause() : play());
@@ -1399,6 +1526,7 @@ $("findings").addEventListener("click", ev=>{
   $(id).value = b.dataset.val;
   const v = (+b.dataset.val)/10;
   $(out).textContent = (v>0?"+":"")+v.toFixed(1)+" dB";
+  liveSetFine();
   if(FIX){ clearTimeout(trimTimer); fastUpdate(); }
   status.textContent = (isBass?"Bass":"Treble")+" trim set to "+(v>0?"+":"")+v.toFixed(1)+" dB from the finding"+(FIX ? " \u2014 hear it in the A/B player." : " \u2014 Apply Auto-Fix to hear it.");
 });
