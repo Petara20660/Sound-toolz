@@ -212,7 +212,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11d)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11e)</span>
   </div>
 </div>
 
@@ -298,9 +298,16 @@ function chunkedRun(n, work, done, alive, kill){
   (function slice(){
     if(alive && !alive()){ if(kill) kill(); return; }
     const t0 = Date.now();
-    let i1 = i;
-    do { i1 = Math.min(n, i1+step); work(i, i1); i = i1; } while(i < n && Date.now()-t0 < 40);
-    if(i < n) yieldNext(slice); else done();
+    try {
+      let i1 = i;
+      do { i1 = Math.min(n, i1+step); work(i, i1); i = i1; } while(i < n && Date.now()-t0 < 40);
+    } catch(e){
+      console.error("MixFixer: render error - releasing the pipeline", e);
+      if(kill) kill();
+      return;
+    }
+    if(i < n) yieldNext(slice);
+    else { try { done(); } catch(e){ console.error("MixFixer: render finish error - releasing the pipeline", e); if(kill) kill(); } }
   })();
 }
 
@@ -392,7 +399,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-11d)");
+console.info("MixFixer build: trim-presets (2026-12-11e)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -738,7 +745,7 @@ let lastBuffer=null, FIX=null;
 function resetFix(){
   FIX=null; eqL=null; eqR=null; eqOrigL=null; eqOrigR=null; eqBands=0; eqLufs=-70; eqGainFull=0;
   fastL=null; fastR=null; fixBuf=null;
-  renderGen++; fullRenderBusy=false; pendingFast=false; fastBusy=false;
+  renderGen++; fullRenderBusy=false; fullRenderAt=0; pendingFast=false; fastBusy=false; fastBusyAt=0;
   clearTimeout(trimTimer); clearTimeout(strTimer);
   stop();
   $("fixpanel").style.display="none"; $("fixrow").style.display="flex";
@@ -825,7 +832,12 @@ function renderFix(steps, chL, chR, sr, onProgress, inPlace){
    correction is cached in eqGainFull at full render, so slider moves never
    re-measure loudness. */
 let eqL=null, eqR=null, eqOrigL=null, eqOrigR=null, eqSr=0, eqBands=0, eqLufs=-70, eqGainFull=0, eqVinyl=false,
-    renderGen=0, fullRenderBusy=false, pendingFast=false, fastBusy=false, trimTimer=null, strTimer=null;
+    renderGen=0, fullRenderBusy=false, fullRenderAt=0, pendingFast=false, fastBusy=false, fastBusyAt=0, trimTimer=null, strTimer=null;
+/* watchdog: a fast update should never take longer than a few seconds even on a
+   10-minute track - if the busy flag is somehow stuck (render chain died without
+   reaching endFast), release it so the sliders keep working */
+function fastBusyStuck(){ return fastBusy && fastBusyAt && (Date.now()-fastBusyAt > 2500); }
+function fullRenderStuck(){ return fullRenderBusy && fullRenderAt && (Date.now()-fullRenderAt > 8000); }
 /* reusable scratch channels + playback buffer: fast-update renders write into the
    same Float32Array pair and the same AudioBuffer instead of allocating ~120 MB
    per slider settle (matters a lot on low-RAM mobile browsers). */
@@ -844,9 +856,10 @@ function currentSettings(){
 }
 
 function renderFixVersion(){
-  if(!lastMetrics || !lastBuffer || fullRenderBusy) return;
+  if(!lastMetrics || !lastBuffer || (fullRenderBusy && !fullRenderStuck())) return;
+  if(fullRenderBusy){ console.warn("MixFixer: full render watchdog reset after", Date.now()-fullRenderAt, "ms"); fullRenderBusy = false; }
   const gen = ++renderGen;
-  fullRenderBusy = true;
+  fullRenderBusy = true; fullRenderAt = Date.now();
   const sr = lastBuffer.sampleRate,
         chL = finiteOrZero(lastBuffer.getChannelData(0)),
         chR = lastBuffer.numberOfChannels>1 ? finiteOrZero(lastBuffer.getChannelData(1)) : chL;
@@ -857,7 +870,7 @@ function renderFixVersion(){
   let curL = Float32Array.from(chL), curR = Float32Array.from(chR),
       shapeCur = lastMetrics.shape, totalSteps = 0, iter = 0;
 
-  const abort = () => { fullRenderBusy = false; $("fixspin").classList.remove("on"); };
+  const abort = () => { fullRenderBusy = false; fullRenderAt = 0; $("fixspin").classList.remove("on"); };
 
   function runSteps(steps, si){
     if(gen !== renderGen) return abort();
@@ -931,7 +944,7 @@ function renderFixVersion(){
         if(gen !== renderGen) return abort();
         eqLufs = lufs;
         eqGainFull = lufs > -55 ? Math.max(-12, Math.min(6, -14 - lufs)) : 0;
-        fullRenderBusy = false; pendingFast = false;
+        fullRenderBusy = false; fullRenderAt = 0; pendingFast = false;
         finishFast(gen);
       }, ()=>gen===renderGen, abort);
       return;
@@ -945,13 +958,14 @@ function renderFixVersion(){
 
 function finishFast(gen, intensity){
   if(gen !== renderGen || fullRenderBusy || !eqL || !lastMetrics) return;
-  if(fastBusy){ pendingFast = true; return; }
-  fastBusy = true;
+  if(fastBusy && !fastBusyStuck()){ pendingFast = true; return; }
+  if(fastBusy){ console.warn("MixFixer: fast update watchdog reset after", Date.now()-fastBusyAt, "ms"); fastBusy = false; }
+  fastBusy = true; fastBusyAt = Date.now();
   $("fixspin").classList.add("on");
   const sr = eqSr, st = currentSettings();
   intensity = (intensity===undefined || intensity===null) ? st.intensity : intensity;
   const n = eqL.length;
-  const endFast = () => { fastBusy = false; $("fixspin").classList.remove("on"); setTimeout(pumpFast, 0); };
+  const endFast = () => { fastBusy = false; fastBusyAt = 0; $("fixspin").classList.remove("on"); setTimeout(pumpFast, 0); };
   const origLoud = lastMetrics.lufs;
 
   // strength scales the loudness correction linearly: 0% = untouched original,
@@ -1210,6 +1224,8 @@ function syncStrength(v){
 }
 /* coalesced fast updates: at most one in flight, latest settings win */
 function pumpFast(){
+  if(fastBusyStuck()){ console.warn("MixFixer: fast update watchdog reset after", Date.now()-fastBusyAt, "ms"); fastBusy = false; }
+  if(fullRenderStuck()){ console.warn("MixFixer: full render watchdog reset after", Date.now()-fullRenderAt, "ms"); fullRenderBusy = false; }
   if(fullRenderBusy || fastBusy || !eqL || !lastMetrics) return;
   if(!pendingFast) return;
   pendingFast = false;
@@ -1219,6 +1235,7 @@ function scheduleStrength(){
   clearTimeout(strTimer);
   strTimer=setTimeout(()=>{
     if(!lastMetrics || !lastBuffer) return;
+    if(fullRenderStuck()){ console.warn("MixFixer: full render watchdog reset after", Date.now()-fullRenderAt, "ms"); fullRenderBusy = false; }
     if(fullRenderBusy){ pendingFast = true; return; }
     if(eqL) finishFast(renderGen);
     else status.textContent = "Apply Auto-Fix first \u2014 after that the strength slider updates the fixed audio instantly.";
@@ -1226,6 +1243,8 @@ function scheduleStrength(){
 }
 $("fixStrength2").addEventListener("input", ()=>{ syncStrength($("fixStrength2").value); if(FIX && !fullRenderBusy) $("fixstat").innerHTML = "Updating fixed audio at <b>"+$("fixStrength2").value+"%</b> strength ..."; scheduleStrength(); });
 function fastUpdate(){
+  if(fastBusyStuck()){ console.warn("MixFixer: fast update watchdog reset after", Date.now()-fastBusyAt, "ms"); fastBusy = false; }
+  if(fullRenderStuck()){ console.warn("MixFixer: full render watchdog reset after", Date.now()-fullRenderAt, "ms"); fullRenderBusy = false; }
   if(fullRenderBusy){ pendingFast = true; return; }
   finishFast(renderGen);
 }
@@ -1239,6 +1258,7 @@ $("bassTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer);
 $("trebleTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
 function liveFine(fmt){
   fmt();
+  if(FIX && !fullRenderBusy) $("fixstat").innerHTML = "Updating fixed audio &hellip;";
   if(FIX){ clearTimeout(trimTimer); trimTimer=setTimeout(fastUpdate, 140); }
 }
 $("lowCut").addEventListener("input", ()=>liveFine(()=>{ const v=+$("lowCut").value; $("lowCutVal").textContent = v ? (v+20)+" Hz" : "Off"; }));
