@@ -195,14 +195,24 @@
         <label class="slabel">Treble trim
           <input type="range" id="trebleTrim" min="-60" max="60" value="0"><b id="trebleVal">0.0 dB</b>
         </label>
-        <span class="fixhint">Trims and strength work after fixing too — trims and strength all update almost instantly.</span>
+        <label class="slabel">Low cut
+          <input type="range" id="lowCut" min="0" max="60" value="0"><b id="lowCutVal">Off</b>
+        </label>
+        <label class="slabel">Width
+          <input type="range" id="fixWidth" min="0" max="130" value="100"><b id="fixWidthVal">100%</b>
+        </label>
+        <label class="slabel">Output
+          <input type="range" id="outTrim" min="-60" max="60" value="0"><b id="outVal">0.0 dB</b>
+        </label>
+        <button class="pbtn" id="resetSug" title="Back to the suggested settings">&#8634; Suggested</button>
+        <span class="fixhint">Trims, low cut, width and output all work after fixing — everything updates almost instantly.</span>
       </div>
       <div class="fixstat" id="fixstat"></div>
     </div>
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11c)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11d)</span>
   </div>
 </div>
 
@@ -382,7 +392,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-11c)");
+console.info("MixFixer build: trim-presets (2026-12-11d)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -736,6 +746,9 @@ function resetFix(){
   $("fixStrength2").value=100; $("strengthVal2").textContent="100%";
   $("bassTrim").value=0; $("bassVal").textContent="0.0 dB";
   $("trebleTrim").value=0; $("trebleVal").textContent="0.0 dB";
+  $("lowCut").value=0; $("lowCutVal").textContent="Off";
+  $("fixWidth").value=100; $("fixWidthVal").textContent="100%";
+  $("outTrim").value=0; $("outVal").textContent="0.0 dB";
   $("fixspin").classList.remove("on");
   const mn=$("memnote"); if(mn) mn.style.display="none";
 }
@@ -822,7 +835,11 @@ function currentSettings(){
   return {
     intensity: Math.max(0, Math.min(100, +$("fixStrength2").value || 0)) / 100,
     bass: (+$("bassTrim").value)/10,
-    treble: (+$("trebleTrim").value)/10
+    treble: (+$("trebleTrim").value)/10,
+    lowCut: Math.max(0, Math.min(60, +$("lowCut").value || 0)),
+    width: (function(){ const w = +$("fixWidth").value;
+             return Math.max(0, Math.min(130, isNaN(w) ? 100 : w)) / 100; })(),
+    out: (+$("outTrim").value)/10
   };
 }
 
@@ -946,6 +963,11 @@ function finishFast(gen, intensity){
   const trim = [];
   if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 100, 0.707, st.bass]);
   if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
+  // post-fix fine-tuning: low cut (rumble), stereo width (mid/side), output trim.
+  // low cut joins the fused IIR pass; width + output are pointwise in pass 1.
+  const wS = (typeof st.width === "number") ? st.width : 1;
+  const gOut = Math.abs(st.out) > 0.05 ? Math.pow(10, st.out/20) : 1;
+  const cut = st.lowCut ? makeBiquad("highpass", st.lowCut + 20, 0.707, 0, sr) : null;
 
   const doBlend = !(intensity >= 0.995 || !eqOrigL);
   const ik = doBlend ? 1 - intensity : 0;
@@ -968,7 +990,7 @@ function finishFast(gen, intensity){
 
   let L, R, peak = 0;
 
-  if(intensity < 0.005 && !trim.length && gg === 1){
+  if(intensity < 0.005 && !trim.length && gg === 1 && wS === 1 && gOut === 1 && !cut){
     // 0% strength with no trims: sample-exact untouched original, no render
     L = fastL = (fastL && fastL.length===n) ? fastL : new Float32Array(n); L.set(eqOrigL || eqL);
     R = fastR = (fastR && fastR.length===n) ? fastR : new Float32Array(n); R.set(eqOrigR || eqR);
@@ -986,36 +1008,41 @@ function finishFast(gen, intensity){
       let l = doBlend ? eqOrigL[i]*ik + eqL[i]*intensity : eqL[i];
       let r = doBlend ? eqOrigR[i]*ik + eqR[i]*intensity : eqR[i];
       if(gg !== 1){ l *= gg; r *= gg; }
+      if(wS !== 1){ const m=(l+r)*0.5, sd=(l-r)*0.5*wS; l=m+sd; r=m-sd; }
+      if(gOut !== 1){ l *= gOut; r *= gOut; }
       if(l > 0.9 || l < -0.9) l = softLimit(l);
       if(r > 0.9 || r < -0.9) r = softLimit(r);
-      if(!trim.length){ const a = l<0?-l:l, b = r<0?-r:r; if(a>peak) peak=a; if(b>peak) peak=b; }
+      if(!trim.length && !cut){ const a = l<0?-l:l, b = r<0?-r:r; if(a>peak) peak=a; if(b>peak) peak=b; }
       L[i]=l; R[i]=r;
     }
   }, ()=>{
     if(gen !== renderGen) return endFast();
-    if(trim.length) trimStage(); else afterPeak();
+    if(trim.length || cut) trimStage(); else afterPeak();
   }, ()=>gen===renderGen, endFast);
 
-  // pass 2 (IIR): both trims in one fused pass, peak tracked inline
+  // pass 2 (IIR): low cut + both trims in one fused pass, peak tracked inline
   function trimStage(){
     if(gen !== renderGen) return endFast();
-    const t1 = trim[0], t2 = trim[1];
-    const f1 = makeBiquad(t1[0]==="lshelf" ? "lowshelf" : "highshelf", t1[1], t1[2], t1[3], sr);
-    const f2 = t2 ? makeBiquad(t2[0]==="lshelf" ? "lowshelf" : "highshelf", t2[1], t2[2], t2[3], sr) : null;
-    let lx1=0,lx2=0,ly1=0,ly2=0, rx1=0,rx2=0,ry1=0,ry2=0;
-    let mx1=0,mx2=0,my1=0,my2=0, nx1=0,nx2=0,ny1=0,ny2=0;
+    const chain = [];
+    if(cut) chain.push(cut);
+    for(const t of trim) chain.push(makeBiquad(t[0]==="lshelf" ? "lowshelf" : "highshelf", t[1], t[2], t[3], sr));
+    const stL = chain.map(()=>[0,0,0,0]), stR = chain.map(()=>[0,0,0,0]);
     chunkedRun(n, (i0,i1)=>{
       for(let i=i0;i<i1;i++){
-        const x=L[i];
-        let y=f1.b0*x+f1.b1*lx1+f1.b2*lx2-f1.a1*ly1-f1.a2*ly2;
-        lx2=lx1; lx1=x; ly2=ly1; ly1=y;
-        if(f2){ const z=f2.b0*y+f2.b1*mx1+f2.b2*mx2-f2.a1*my1-f2.a2*my2; mx2=mx1; mx1=y; my2=my1; my1=z; y=z; }
+        let y=L[i];
+        for(let f=0; f<chain.length; f++){
+          const bq=chain[f], sp=stL[f];
+          const v=bq.b0*y+bq.b1*sp[0]+bq.b2*sp[1]-bq.a1*sp[2]-bq.a2*sp[3];
+          sp[1]=sp[0]; sp[0]=y; sp[3]=sp[2]; sp[2]=v; y=v;
+        }
         L[i]=y; const a=y<0?-y:y; if(a>peak) peak=a;
-        const u=R[i];
-        let v=f1.b0*u+f1.b1*rx1+f1.b2*rx2-f1.a1*ry1-f1.a2*ry2;
-        rx2=rx1; rx1=u; ry2=ry1; ry1=v;
-        if(f2){ const w=f2.b0*v+f2.b1*nx1+f2.b2*nx2-f2.a1*ny1-f2.a2*ny2; nx2=nx1; nx1=v; ny2=ny1; ny1=w; v=w; }
-        R[i]=v; const b=v<0?-v:v; if(b>peak) peak=b;
+        let u=R[i];
+        for(let f=0; f<chain.length; f++){
+          const bq=chain[f], sp=stR[f];
+          const v=bq.b0*u+bq.b1*sp[0]+bq.b2*sp[1]-bq.a1*sp[2]-bq.a2*sp[3];
+          sp[1]=sp[0]; sp[0]=u; sp[3]=sp[2]; sp[2]=v; u=v;
+        }
+        R[i]=u; const b=u<0?-u:u; if(b>peak) peak=b;
       }
     }, ()=>{
       if(gen !== renderGen) return endFast();
@@ -1041,7 +1068,7 @@ function finishFast(gen, intensity){
     const pO = (origLoud > -55) ? Math.pow(10, origLoud/10) : 0;
     const pE = (typeof eqLufs === "number" && eqLufs > -55) ? Math.pow(10, eqLufs/10) : pO;
     const pMix = (src===2) ? pO : pE;
-    const lufsF = 10*Math.log10(Math.max((1-sEff)*(1-sEff)*pO + sEff*sEff*pMix, 1e-12)) + g;
+    const lufsF = 10*Math.log10(Math.max((1-sEff)*(1-sEff)*pO + sEff*sEff*pMix, 1e-12)) + g + (st.out || 0);
     if(!fixBuf || fixBuf.length !== L.length || fixBuf.sampleRate !== sr)
       fixBuf = audioCtx.createBuffer(2, L.length, sr);
     const buf = fixBuf;
@@ -1062,6 +1089,9 @@ function finishFast(gen, intensity){
       `${eqBands} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength \u00b7 ` +
       `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward \u221214 LUFS" : (intensity<0.005 ? "0% = original level" : "no loudness trim needed")}` +
       (trims.length ? " \u00b7 your trim (applied after loudness normalization): "+trims.join(", ") : "") +
+      (st.lowCut ? " \u00b7 low cut "+(st.lowCut+20)+" Hz" : "") +
+      (wS !== 1 ? " \u00b7 width "+Math.round(wS*100)+"%" : "") +
+      (Math.abs(st.out) > 0.05 ? " \u00b7 output "+(st.out>0?"+":"")+st.out.toFixed(1)+" dB" : "") +
       (eqVinyl ? " \u00b7 <b>vinyl safe</b>: 30 Hz highpass + bass-mono below 150 Hz" : "") +
       (src===2 ? " \u00b7 <b>fix render failed</b> - original level used" : src===1 ? " \u00b7 blend fallback" : " \u00b7 render: blend") + ".";
     endFast();
@@ -1079,8 +1109,14 @@ function finishFast(gen, intensity){
   }
 }
 
+let fixSuggested=null;
+function captureSuggested(){
+  fixSuggested = { strength:+$("fixStrength2").value, bass:+$("bassTrim").value, treble:+$("trebleTrim").value,
+                   lowCut:+$("lowCut").value, width:+$("fixWidth").value, out:+$("outTrim").value };
+}
 function applyFix(){
   if(!lastMetrics || !lastBuffer || fullRenderBusy){ return; }
+  captureSuggested();
   status.textContent = "Rendering fixed version ..."; $("applyfix").disabled = true;
   $("fixspin").classList.add("on");
   renderFixVersion();
@@ -1201,6 +1237,26 @@ $("bassTrim").addEventListener("input", ()=>liveTrim("bassTrim","bassVal"));
 $("trebleTrim").addEventListener("input", ()=>liveTrim("trebleTrim","trebleVal"));
 $("bassTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
 $("trebleTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
+function liveFine(fmt){
+  fmt();
+  if(FIX){ clearTimeout(trimTimer); trimTimer=setTimeout(fastUpdate, 140); }
+}
+$("lowCut").addEventListener("input", ()=>liveFine(()=>{ const v=+$("lowCut").value; $("lowCutVal").textContent = v ? (v+20)+" Hz" : "Off"; }));
+$("fixWidth").addEventListener("input", ()=>liveFine(()=>{ $("fixWidthVal").textContent = $("fixWidth").value+"%"; }));
+$("outTrim").addEventListener("input", ()=>liveFine(()=>{ const v=(+$("outTrim").value)/10; $("outVal").textContent=(v>0?"+":"")+v.toFixed(1)+" dB"; }));
+$("lowCut").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
+$("fixWidth").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
+$("outTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
+$("resetSug").addEventListener("click", ()=>{
+  const sug = fixSuggested || { strength:100, bass:0, treble:0, lowCut:0, width:100, out:0 };
+  $("fixStrength2").value = sug.strength; $("strengthVal2").textContent = sug.strength+"%";
+  $("bassTrim").value = sug.bass; $("bassVal").textContent = ((sug.bass/10)>0?"+":"")+(sug.bass/10).toFixed(1)+" dB";
+  $("trebleTrim").value = sug.treble; $("trebleVal").textContent = ((sug.treble/10)>0?"+":"")+(sug.treble/10).toFixed(1)+" dB";
+  $("lowCut").value = sug.lowCut; $("lowCutVal").textContent = sug.lowCut ? (sug.lowCut+20)+" Hz" : "Off";
+  $("fixWidth").value = sug.width; $("fixWidthVal").textContent = sug.width+"%";
+  $("outTrim").value = sug.out; $("outVal").textContent = ((sug.out/10)>0?"+":"")+(sug.out/10).toFixed(1)+" dB";
+  if(FIX){ clearTimeout(trimTimer); fastUpdate(); }
+});
 $("play").addEventListener("click", ()=> playing ? pause() : play());
 $("abOrig").addEventListener("click", ()=>selectAB(0));
 $("abFixed").addEventListener("click", ()=>selectAB(1));
