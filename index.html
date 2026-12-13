@@ -252,6 +252,7 @@
     <h3 class="sect">Questions</h3>
     <details open><summary>Is my music uploaded anywhere?</summary><p>No. All three tools decode and process audio with the Web Audio API inside your browser tab. Nothing is transmitted, stored or analyzed on a server.</p></details>
     <details><summary>What file formats can I use?</summary><p>Any stereo WAV or MP3 your browser can decode. The corrected versions are exported as standard 16-bit WAV files.</p></details>
+    <details><summary>What sample rate does the export use?</summary><p>The tools never record or re-sample on their own: your file is decoded and processed at your browser&rsquo;s audio sample rate &mdash; 44.1 kHz or 48 kHz depending on your device &mdash; and the corrected version is exported as a 16-bit WAV at that same rate. The measured sample rate is shown in MixFixer&rsquo;s metrics after analysis. If your master is 96 kHz, the browser decodes it at 44.1/48 kHz, so keep a 96 kHz original and use the corrected file only for reference or release at standard rates.</p></details>
     <details><summary>Are the tools really free?</summary><p>Yes — all three browser tools are free to use, with no account. Later, polished desktop and mobile apps will be sold as one-time purchases; the browser tools stay free.</p></details>
     <details><summary>Is this a replacement for a mastering engineer?</summary><p>No. It is a fast second opinion that catches obvious issues and gets you 90% of the way there. The tools themselves remind you to trust your ears and monitors first.</p></details>
     <details><summary>Do the findings apply to my genre?</summary><p>MixFixer and Genre Snapshot use tonal-balance reference curves for 16 genres — from Pop and Hip-Hop to Drum &amp; Bass and Classical. Ref Match works with any reference track, no genre needed.</p></details>
@@ -269,7 +270,7 @@
 
   <footer>
     <span>&copy; 2026 MixMender &mdash; free browser tools for producers</span>
-    <span><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; Site build 1.1 (2026-12-11b)</span>
+    <span><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; Site build 1.1 (2026-12-11c)</span>
   </footer>
 
 </div>

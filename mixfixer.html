@@ -202,7 +202,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11b)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11c)</span>
   </div>
 </div>
 
@@ -382,7 +382,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-11b)");
+console.info("MixFixer build: trim-presets (2026-12-11c)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -571,7 +571,7 @@ function finishTail(gen, sr, n, chL, chR, shape, lufs){
   const bassMonoRatio = 10*Math.log10(lm/(lw+1e-12)+1e-12); // ~0 = bass survives mono
 
   meter.style.width="100%";
-  setTimeout(()=>{ if(gen===analyzeGen) renderResults({lufs,peakDb:20*Math.log10(peak+1e-12),crest,stSpread,corr,corrSeries,corrMin,corrMax,corrValid,dur:n/sr,bassMonoRatio,subDb,shape}); },60);
+  setTimeout(()=>{ if(gen===analyzeGen) renderResults({lufs,peakDb:20*Math.log10(peak+1e-12),crest,stSpread,corr,corrSeries,corrMin,corrMax,corrValid,dur:n/sr,sr,bassMonoRatio,subDb,shape}); },60);
 }
 
 const corrColor = c => c < -0.1 ? "var(--bad)" : c < 0.2 ? "var(--warn)" : "var(--accent)";
@@ -594,7 +594,8 @@ function renderResults(m){
     ["Corr min → max", m.corrValid ? (m.corrMin.toFixed(2)+" → "+m.corrMax.toFixed(2)) : "—", m.corrValid ? corrColor(m.corrMin) : null],
     ["Bass in mono", (m.bassMonoRatio>-1?"+":"")+m.bassMonoRatio.toFixed(1)+" dB",
       m.bassMonoRatio < -3 ? "var(--bad)" : m.bassMonoRatio < -1.5 ? "var(--warn)" : "var(--accent)"],
-    ["Sub <40 Hz", (m.subDb>-98?"+":"")+m.subDb.toFixed(1)+" dB"]
+    ["Sub <40 Hz", (m.subDb>-98?"+":"")+m.subDb.toFixed(1)+" dB"],
+    ["Sample rate", (m.sr/1000).toFixed(1)+" kHz \u00b7 export 16-bit WAV"]
   ].map(([k,v,c])=>`<div class="metric"><div class="k">${k}</div><div class="v"${c?` style="color:${c}"`:""}>${v}</div></div>`).join("");
 
   drawChart(m.shape);
