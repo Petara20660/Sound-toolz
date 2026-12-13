@@ -192,6 +192,9 @@
         <label class="slabel">Bass trim
           <input type="range" id="bassTrim" min="-60" max="60" value="0"><b id="bassVal">0.0 dB</b>
         </label>
+        <label class="slabel">Mid trim
+          <input type="range" id="midTrim" min="-60" max="60" value="0"><b id="midVal">0.0 dB</b>
+        </label>
         <label class="slabel">Treble trim
           <input type="range" id="trebleTrim" min="-60" max="60" value="0"><b id="trebleVal">0.0 dB</b>
         </label>
@@ -212,7 +215,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11f)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11g)</span>
   </div>
 </div>
 
@@ -227,7 +230,7 @@ function makeBiquad(type, freq, Q, gainDb, sr){
   switch(type){
     case "highpass":  b0=(1+cw)/2; b1=-(1+cw); b2=(1+cw)/2; a0=1+alpha; a1=-2*cw; a2=1-alpha; break;
     case "peaking":   { const sq=alpha*A;
-      b0=1+sq; b1=-2*cw; b2=1-sq; a0=1+sq/A; a1=-2*cw; a2=1-sq/A; break; }
+      b0=1+sq; b1=-2*cw; b2=1-sq; a0=1+alpha/A; a1=-2*cw; a2=1-alpha/A; break; }
     case "lowshelf":  { const sq=A*2*Math.sqrt(A)*alpha;
       b0=A*((A+1)-(A-1)*cw+sq); b1=2*A*((A-1)-(A+1)*cw); b2=A*((A+1)-(A-1)*cw-sq);
       a0=(A+1)+(A-1)*cw+sq; a1=-2*((A-1)+(A+1)*cw); a2=(A+1)+(A-1)*cw-sq; break; }
@@ -399,7 +402,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-11f)");
+console.info("MixFixer build: trim-presets (2026-12-11g)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -753,6 +756,7 @@ function resetFix(){
   $("legendFixed").style.display="none";
   $("fixStrength2").value=100; $("strengthVal2").textContent="100%";
   $("bassTrim").value=0; $("bassVal").textContent="0.0 dB";
+  $("midTrim").value=0; $("midVal").textContent="0.0 dB";
   $("trebleTrim").value=0; $("trebleVal").textContent="0.0 dB";
   $("lowCut").value=0; $("lowCutVal").textContent="Off";
   $("fixWidth").value=100; $("fixWidthVal").textContent="100%";
@@ -775,7 +779,9 @@ function buildFixSteps(m, intensity){
     const g = cap(-d*0.8*k*bandScale(i)); // 80% of the deviation, capped at ±5 dB
     if(i===0) steps.push(["lshelf",45,0.707,g]);
     else if(i===BANDS.length-1) steps.push(["hshelf",11000,0.707,g]);
-    else steps.push(["peak",BANDS[i],1.2,g]);
+    // corrected peaking = full dB at center (the old buggy kind gave half),
+    // so halve the parameter to keep the exact same response users tested
+    else steps.push(["peak",BANDS[i],1.2,g/2]);
   });
   return steps;
 }
@@ -848,6 +854,7 @@ function currentSettings(){
   return {
     intensity: Math.max(0, Math.min(100, +$("fixStrength2").value || 0)) / 100,
     bass: (+$("bassTrim").value)/10,
+    mid: (+$("midTrim").value)/10,
     treble: (+$("trebleTrim").value)/10,
     lowCut: Math.max(0, Math.min(60, +$("lowCut").value || 0)),
     width: (function(){ const w = +$("fixWidth").value;
@@ -979,6 +986,7 @@ function finishFast(gen, intensity){
   // so they do exactly what the label says; a peak-safety pass follows
   const trim = [];
   if(Math.abs(st.bass) > 0.05) trim.push(["lshelf", 100, 0.707, st.bass]);
+  if(Math.abs(st.mid) > 0.05) trim.push(["peak", 1000, 0.8, st.mid]);
   if(Math.abs(st.treble) > 0.05) trim.push(["hshelf", 8000, 0.707, st.treble]);
   // post-fix fine-tuning: low cut (rumble), stereo width (mid/side), output trim.
   // low cut joins the fused IIR pass; width + output are pointwise in pass 1.
@@ -1042,7 +1050,7 @@ function finishFast(gen, intensity){
     if(gen !== renderGen) return endFast();
     const chain = [];
     if(cut) chain.push(cut);
-    for(const t of trim) chain.push(makeBiquad(t[0]==="lshelf" ? "lowshelf" : "highshelf", t[1], t[2], t[3], sr));
+    for(const t of trim) chain.push(makeBiquad(t[0]==="lshelf" ? "lowshelf" : t[0]==="hshelf" ? "highshelf" : "peaking", t[1], t[2], t[3], sr));
     const stL = chain.map(()=>[0,0,0,0]), stR = chain.map(()=>[0,0,0,0]);
     chunkedRun(n, (i0,i1)=>{
       for(let i=i0;i<i1;i++){
@@ -1100,6 +1108,7 @@ function finishFast(gen, intensity){
     drawChart(lastShape, FIX.shape);
     const trims = [];
     if(Math.abs(st.bass) > 0.05) trims.push("bass "+(st.bass>0?"+":"")+st.bass.toFixed(1)+" dB");
+    if(Math.abs(st.mid) > 0.05) trims.push("mid "+(st.mid>0?"+":"")+st.mid.toFixed(1)+" dB");
     if(Math.abs(st.treble) > 0.05) trims.push("treble "+(st.treble>0?"+":"")+st.treble.toFixed(1)+" dB");
     $("fixstat").innerHTML =
       `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) \u00b7 ` +
@@ -1134,7 +1143,7 @@ function finishFast(gen, intensity){
 
 let fixSuggested=null;
 function captureSuggested(){
-  fixSuggested = { strength:+$("fixStrength2").value, bass:+$("bassTrim").value, treble:+$("trebleTrim").value,
+  fixSuggested = { strength:+$("fixStrength2").value, bass:+$("bassTrim").value, mid:+$("midTrim").value, treble:+$("trebleTrim").value,
                    lowCut:+$("lowCut").value, width:+$("fixWidth").value, out:+$("outTrim").value };
 }
 function applyFix(){
@@ -1188,6 +1197,7 @@ function liveSetFine(){
   const wS = (typeof st.width === "number") ? st.width : 1;
   setParam(ch.cut.frequency, st.lowCut ? st.lowCut + 20 : 20);
   setParam(ch.bass.gain, st.bass);
+  setParam(ch.midT.gain, st.mid);
   setParam(ch.treb.gain, st.treble);
   setParam(ch.sideGain.gain, wS);
   setParam(ch.outNode.gain, Math.pow(10, (st.out || 0)/20));
@@ -1215,6 +1225,7 @@ function buildFixChain(){
   gNode.gain.value = Math.abs(g) > 0.001 ? Math.pow(10, g/20) : 1;
   link(gNode);
   const bass = mk("lowshelf");  bass.frequency.value = 100;  bass.Q.value = 0.707; bass.gain.value = st.bass;   link(bass);
+  const midT = mk("peaking");   midT.frequency.value = 1000; midT.Q.value = 0.8;   midT.gain.value = st.mid || 0; link(midT);
   const treb = mk("highshelf"); treb.frequency.value = 8000; treb.Q.value = 0.707; treb.gain.value = st.treble; link(treb);
   const cut  = mk("highpass");  cut.frequency.value = st.lowCut ? st.lowCut + 20 : 20; cut.Q.value = 0.707; link(cut);
   // mid/side width matrix (+ vinyl bass-mono: highpass the side signal below 150 Hz)
@@ -1251,7 +1262,7 @@ function buildFixChain(){
   sh.curve = curve;
   link(sh);
   head.connect(cmpGain || ctx.destination);
-  fixChain = { in: inNode, all, eq, gNode, bass, treb, cut, sideGain, outNode };
+  fixChain = { in: inNode, all, eq, gNode, bass, midT, treb, cut, sideGain, outNode };
   chainDirty = false;
   return fixChain;
 }
@@ -1378,8 +1389,10 @@ function liveTrim(id, out){
   if(FIX){ clearTimeout(trimTimer); trimTimer=setTimeout(fastUpdate, 140); }
 }
 $("bassTrim").addEventListener("input", ()=>liveTrim("bassTrim","bassVal"));
+$("midTrim").addEventListener("input", ()=>liveTrim("midTrim","midVal"));
 $("trebleTrim").addEventListener("input", ()=>liveTrim("trebleTrim","trebleVal"));
 $("bassTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
+$("midTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
 $("trebleTrim").addEventListener("change", ()=>{ if(FIX){ clearTimeout(trimTimer); fastUpdate(); } });
 function liveFine(fmt){
   fmt();
@@ -1397,6 +1410,8 @@ $("resetSug").addEventListener("click", ()=>{
   const sug = fixSuggested || { strength:100, bass:0, treble:0, lowCut:0, width:100, out:0 };
   $("fixStrength2").value = sug.strength; $("strengthVal2").textContent = sug.strength+"%";
   $("bassTrim").value = sug.bass; $("bassVal").textContent = ((sug.bass/10)>0?"+":"")+(sug.bass/10).toFixed(1)+" dB";
+  sug.mid = +sug.mid || 0;
+  $("midTrim").value = sug.mid; $("midVal").textContent = ((sug.mid/10)>0?"+":"")+(sug.mid/10).toFixed(1)+" dB";
   $("trebleTrim").value = sug.treble; $("trebleVal").textContent = ((sug.treble/10)>0?"+":"")+(sug.treble/10).toFixed(1)+" dB";
   $("lowCut").value = sug.lowCut; $("lowCutVal").textContent = sug.lowCut ? (sug.lowCut+20)+" Hz" : "Off";
   $("fixWidth").value = sug.width; $("fixWidthVal").textContent = sug.width+"%";
