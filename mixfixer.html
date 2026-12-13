@@ -73,6 +73,7 @@
   .time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:92px;text-align:right}
   .dlbtn{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:8px 14px;font-size:12px;cursor:pointer}
   .dlbtn:hover{color:var(--text);border-color:var(--accent)}
+  .dlbtn .spin{width:13px;height:13px;border-width:2px;margin-right:7px;vertical-align:-2px}
   .fixstat{font-size:13px;color:var(--muted);margin-top:12px;line-height:1.5}
   input[type=range]{accent-color:var(--accent);vertical-align:middle;width:110px}
   .slabel{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px;white-space:nowrap}
@@ -215,7 +216,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11g)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11h)</span>
   </div>
 </div>
 
@@ -402,7 +403,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-11g)");
+console.info("MixFixer build: trim-presets (2026-12-11h)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -455,6 +456,7 @@ function synthDemo(ac, bassDb, airDb){
   return buf;
 }
 $("demo").addEventListener("click", ()=>{
+  lastFileBase = "demo";
   status.textContent = "Synthesizing demo track ...";
   audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
   status.textContent = "Demo track loaded \u2014 analyzing ...";
@@ -463,6 +465,7 @@ $("demo").addEventListener("click", ()=>{
 
 let audioCtx=null;
 function load(file){
+  lastFileBase = ((file.name || "").replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]/g, "_").trim()) || null;
   status.textContent = "Decoding " + file.name + " ...";
   meterWrap.style.display="none"; results.style.display="none";
   audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
@@ -743,7 +746,7 @@ function finiteOrZero(a){
   return a;
 }
 
-let lastBuffer=null, FIX=null;
+let lastBuffer=null, FIX=null, lastFileBase=null;
 
 function resetFix(){
   FIX=null; eqL=null; eqR=null; eqOrigL=null; eqOrigR=null; eqBands=0; eqLufs=-70; eqGainFull=0;
@@ -1440,12 +1443,24 @@ $("seek").addEventListener("pointerdown", e=>{
 $("seek").addEventListener("pointermove", e=>{ if(seeking) seekTo(seekFrac(e), false); });
 $("seek").addEventListener("pointerup", e=>{ if(!seeking) return; seeking=false; seekTo(seekFrac(e), true); });
 $("seek").addEventListener("pointercancel", ()=>{ seeking=false; });
+let dlBusy=false;
 $("dl").addEventListener("click", ()=>{
-  if(!FIX) return;
-  const url = URL.createObjectURL(encodeWav(FIX.L, FIX.R, FIX.sr));
-  const a = document.createElement("a");
-  a.href=url; a.download="mixfixer-fixed.wav"; a.click();
-  URL.revokeObjectURL(url);
+  if(!FIX || dlBusy) return;
+  dlBusy = true;
+  const btn=$("dl"), prev=btn.innerHTML;
+  btn.innerHTML = "<span class=\"spin on\"></span> Preparing&hellip;";
+  setTimeout(()=>{
+    try{
+      const url = URL.createObjectURL(encodeWav(FIX.L, FIX.R, FIX.sr));
+      const a = document.createElement("a");
+      a.href=url;
+      a.download=(lastFileBase ? lastFileBase + "_" : "") + "mixfixer-fixed.wav";
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url), 10000);
+    } finally {
+      setTimeout(()=>{ btn.innerHTML = prev; dlBusy = false; }, 400);
+    }
+  }, 30);
 });
 
 function buildFindings(m){
