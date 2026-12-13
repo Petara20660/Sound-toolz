@@ -200,7 +200,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-10p)</span>
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11a)</span>
   </div>
 </div>
 
@@ -255,7 +255,7 @@ let loudScratchL=null, loudScratchR=null;
 function measureLoudness(L, R, sr){
   const n = L.length;
   let kL = loudScratchL, kR = loudScratchR;
-  if(!kL || kL.length !== n){ kL = loudScratchL = new Float64Array(n); kR = loudScratchR = new Float64Array(n); }
+  if(!kL || kL.length !== n){ kL = loudScratchL = new Float32Array(n); kR = loudScratchR = new Float32Array(n); }
   const stages = [ makeBiquad("highshelf",1681,0.707,3.999,sr), makeBiquad("highpass",38,0.5,0,sr) ];
   for(const ch of [[L,kL],[R,kR]]){
     for(const s of stages){ for(let i=0;i<n;i++) ch[1][i]=s.process(ch[0][i]); for(const k in s){ if(k[0]!=='x'&&k[0]!=='y') continue; s[k]=0; } }
@@ -296,7 +296,7 @@ function chunkedRun(n, work, done, alive, kill){
 function measureLoudnessAsync(L, R, sr, done, alive, kill){
   const n = L.length;
   let kL = loudScratchL, kR = loudScratchR;
-  if(!kL || kL.length !== n){ kL = loudScratchL = new Float64Array(n); kR = loudScratchR = new Float64Array(n); }
+  if(!kL || kL.length !== n){ kL = loudScratchL = new Float32Array(n); kR = loudScratchR = new Float32Array(n); }
   const stages = [ makeBiquad("highshelf",1681,0.707,3.999,sr), makeBiquad("highpass",38,0.5,0,sr) ];
   let si = 0, ch = 0;
   const resetState = s => { for(const k in s){ if(k[0]!=='x'&&k[0]!=='y') continue; s[k]=0; } };
@@ -380,7 +380,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-10p)");
+console.info("MixFixer build: trim-presets (2026-12-11a)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -497,6 +497,11 @@ function analyze(buffer){
   const gen = ++analyzeGen;
   const sr = buffer.sampleRate, n = buffer.length, chL = buffer.getChannelData(0),
         chR = buffer.numberOfChannels>1 ? buffer.getChannelData(1) : chL;
+  // new song: abort any in-flight render and release the previous song's memory
+  // immediately (fix caches, pooled channels, playback buffer) so RAM does not
+  // accumulate across a listening session of several songs
+  resetFix();
+  if(loudScratchL && loudScratchL.length !== n){ loudScratchL = null; loudScratchR = null; }
   lastBuffer = buffer;
   status.textContent = "Analyzing spectrum ...";
   meterWrap.style.display="block"; meter.style.width="15%";
@@ -714,6 +719,7 @@ let lastBuffer=null, FIX=null;
 
 function resetFix(){
   FIX=null; eqL=null; eqR=null; eqOrigL=null; eqOrigR=null; eqBands=0; eqLufs=-70; eqGainFull=0;
+  fastL=null; fastR=null; fixBuf=null;
   renderGen++; fullRenderBusy=false; pendingFast=false; fastBusy=false;
   clearTimeout(trimTimer); clearTimeout(strTimer);
   stop();
@@ -798,6 +804,10 @@ function renderFix(steps, chL, chR, sr, onProgress, inPlace){
    re-measure loudness. */
 let eqL=null, eqR=null, eqOrigL=null, eqOrigR=null, eqSr=0, eqBands=0, eqLufs=-70, eqGainFull=0, eqVinyl=false,
     renderGen=0, fullRenderBusy=false, pendingFast=false, fastBusy=false, trimTimer=null, strTimer=null;
+/* reusable scratch channels + playback buffer: fast-update renders write into the
+   same Float32Array pair and the same AudioBuffer instead of allocating ~120 MB
+   per slider settle (matters a lot on low-RAM mobile browsers). */
+let fastL=null, fastR=null, fixBuf=null;
 
 function currentSettings(){
   return {
@@ -938,9 +948,9 @@ function finishFast(gen, intensity){
   let src = 0; // 0 = blend, 1 = full-strength render, 2 = original level
   function guardRender(){
     if(badAudio(L) || badAudio(R)){
-      src = 1; L = Float32Array.from(eqL); R = Float32Array.from(eqR);
+      src = 1; L.set(eqL); R.set(eqR);
       if(badAudio(L) || badAudio(R)){
-        src = 2; L = Float32Array.from(eqOrigL || eqL); R = Float32Array.from(eqOrigR || eqR);
+        src = 2; L.set(eqOrigL || eqL); R.set(eqOrigR || eqR);
       }
       console.warn("MixFixer: fix render was non-finite - fell back to level", src,
         "| intensity:", intensity, "| origLoud:", origLoud);
@@ -951,13 +961,15 @@ function finishFast(gen, intensity){
 
   if(intensity < 0.005 && !trim.length && gg === 1){
     // 0% strength with no trims: sample-exact untouched original, no render
-    L = Float32Array.from(eqOrigL || eqL); R = Float32Array.from(eqOrigR || eqR);
+    L = fastL = (fastL && fastL.length===n) ? fastL : new Float32Array(n); L.set(eqOrigL || eqL);
+    R = fastR = (fastR && fastR.length===n) ? fastR : new Float32Array(n); R.set(eqOrigR || eqR);
     guardRender();
     afterGain();
     return;
   }
 
-  L = new Float32Array(n); R = new Float32Array(n);
+  L = fastL = (fastL && fastL.length===n) ? fastL : new Float32Array(n);
+  R = fastR = (fastR && fastR.length===n) ? fastR : new Float32Array(n);
 
   // pass 1 (pointwise): blend + loudness gain + inline soft-limit (+ peak if no trims follow)
   chunkedRun(n, (i0,i1)=>{
@@ -1021,7 +1033,9 @@ function finishFast(gen, intensity){
     const pE = (typeof eqLufs === "number" && eqLufs > -55) ? Math.pow(10, eqLufs/10) : pO;
     const pMix = (src===2) ? pO : pE;
     const lufsF = 10*Math.log10(Math.max((1-sEff)*(1-sEff)*pO + sEff*sEff*pMix, 1e-12)) + g;
-    const buf = audioCtx.createBuffer(2, L.length, sr);
+    if(!fixBuf || fixBuf.length !== L.length || fixBuf.sampleRate !== sr)
+      fixBuf = audioCtx.createBuffer(2, L.length, sr);
+    const buf = fixBuf;
     buf.getChannelData(0).set(L); buf.getChannelData(1).set(R);
     FIX = { L, R, sr, buffer: buf, lufs: lufsF, shape: (FIX && FIX.shape) || lastMetrics.shape, gainDb: g, bands: eqBands, intensity };
     meterWrap.style.display="none"; meter.style.width="0";
