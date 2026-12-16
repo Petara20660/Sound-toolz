@@ -190,10 +190,9 @@
     <p class="sectsub">A 47-second walkthrough with a real song: diagnosis and auto-fix, three mastering-style A/Bs, and reference matching.</p>
     <div class="video">
       <video controls preload="metadata" playsinline>
-        <source src="media/mixmender-demo.webm" type="video/webm">
+        <!-- MP4 (H.264+AAC) first: plays everywhere including Safari/iOS. WebM is a fallback for Chrome/Firefox. -->
         <source src="media/mixmender-demo.mp4" type="video/mp4">
-        <source src="https://raw.githubusercontent.com/Petara20660/Sound-toolz/vibe/mix-tools-a14ada/media/mixmender-demo.webm" type="video/webm"
-                onerror="document.getElementById('vidfail').style.display='block'">
+        <source src="media/mixmender-demo.webm" type="video/webm">
         <source src="https://raw.githubusercontent.com/Petara20660/Sound-toolz/vibe/mix-tools-a14ada/media/mixmender-demo.mp4" type="video/mp4"
                 onerror="document.getElementById('vidfail').style.display='block'">
       </video>
@@ -300,7 +299,7 @@
 
   <footer>
     <span>&copy; 2026 MixMender &mdash; free browser tools for producers</span>
-    <span><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; Site build 1.1 (2026-12-16a)</span>
+    <span><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; Site build 1.1 (2026-12-16b)</span>
   </footer>
 
 </div>
