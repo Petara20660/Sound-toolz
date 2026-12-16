@@ -49,3 +49,7 @@ processing chains expressed as data. The intended upgrade path:
 - Ref Match v1 is a single-pass tonal match (no iterative refinement) and matches tone only — it does not copy the reference's loudness, compression or width unless you tick 'Also match loudness' (level only). On very hot mixes the peak safety soft-limiter can slightly color the match.
 - Spectral reference comparison is heuristic — a guidance tool, not a mastering verdict.
 - Long files (>5 min / >100 MB) may be slow on low-memory devices.
+
+## Tests
+
+- `tests/phase-correlation-test.js` — standalone Node test that runs the real page DSP (extracted from `mixfixer.html`) and verifies the fix chain cannot introduce inter-channel phase errors the original mix doesn't have: identical impulse responses for the left/right filter pairs, preserved cross-spectrum phase, exact mono-sum commutation, and the Fix strength response curve (0 % slider = untouched original, 100 % = 45 % actual fix). Run: `node tests/phase-correlation-test.js`
