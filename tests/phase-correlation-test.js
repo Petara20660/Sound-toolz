@@ -12,7 +12,7 @@
    T3  Mono-sum commutation       - filtering the mono sum equals the mono sum
        of the filtered channels, so any mono cancellation in the fixed version
        is exactly what the original would produce through the same EQ.
-   T4  Strength curve             - 0% slider = untouched original, 100% = 45%
+   T4  Strength curve             - 0% slider = untouched original, 100% = 55%
        fix, monotonically rising (the beta-tuned response curve).
 
    Usage:  node tests/phase-correlation-test.js [path-to-mixfixer.html]
@@ -106,7 +106,7 @@ els.genre.value = "hiphop";
 const SHAPE = [-1.5, -0.5, 0, 0.5, 1, 1.5, 2, 1, 0.5, -1];
 const STEPS = buildFixSteps({ shape: SHAPE, lufs: -16 });
 
-/* strength-blend the fix onto the original at 100% slider (= 45% fix),
+/* strength-blend the fix onto the original at 100% slider (= 55% fix),
    exactly like finishFast pass 1 */
 const K = fixCurve(100);
 
@@ -223,7 +223,7 @@ function crossSpectrum(A, B){
     prev = v;
   }
   check("T4 fixCurve: 0% = original", c0 === 0, "fixCurve(0)=" + c0);
-  check("T4 fixCurve: 100% = 45% fix", Math.abs(c100 - 0.45) < 1e-12, "fixCurve(100)=" + c100);
+  check("T4 fixCurve: 100% = 55% fix", Math.abs(c100 - 0.55) < 1e-12, "fixCurve(100)=" + c100);
   check("T4 fixCurve: monotonic rising", mono, "");
 }
 

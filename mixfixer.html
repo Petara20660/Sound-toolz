@@ -216,7 +216,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: strength-curve (2026-12-11k)</span> MixFixer is a <b>pre-master</b>: the fixed WAV is release-level for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a true-peak limiter (&minus;1 dBTP) and dither.
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: strength-curve (2026-12-16a)</span> MixFixer is a <b>pre-master</b>: the fixed WAV is release-level for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a true-peak limiter (&minus;1 dBTP) and dither.
   </div>
 </div>
 
@@ -403,7 +403,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: strength-curve (2026-12-11k)");
+console.info("MixFixer build: strength-curve (2026-12-16a)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -854,12 +854,13 @@ function fullRenderStuck(){ return fullRenderBusy && fullRenderAt && (Date.now()
 let fastL=null, fastR=null, fixBuf=null;
 
 /* Fix strength response curve (beta feedback): the slider keeps its 0-100
-   numbers, but the actual fix amount rises evenly from 0 to 45%, so 100% on
-   the slider = 45% of the full fix - the zone beta testers found musical
+   numbers, but the actual fix amount rises evenly from 0 to 55%, so 100% on
+   the slider = 55% of the full fix - tuned with the beta testers (45% read
+   too weak, 100% read too bright)
    (a full-strength corrective EQ read too bright/harsh). 0% stays the
    sample-exact untouched original, as promised in the UI. */
 function fixCurve(s){
-  return 0.45 * (Math.max(0, Math.min(100, +s || 0)) / 100);
+  return 0.55 * (Math.max(0, Math.min(100, +s || 0)) / 100);
 }
 
 function currentSettings(){
