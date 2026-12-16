@@ -284,6 +284,7 @@
     <details><summary>Is MixFixer a mastering tool?</summary><p>Think of it as a <b>pre-master</b>: Auto-Fix corrects the tonal balance against your genre and brings the loudness to the streaming target (&minus;14 LUFS), so the fixed WAV is already at release level. The corrective EQ work is done &mdash; what remains for a commercial release is only the finishing pass in your DAW.</p></details>
     <details><summary>When can I skip the final mastering pass?</summary><p>Demos, reference versions, SoundCloud and feedback copies, or listening copies for the artist and client: the fixed WAV is ready as-is. A proper release on Spotify, Apple Music or for sale: still run it through your mastering software for a true-peak limiter (&minus;1 dBTP) and dither on the final bounce &mdash; and that pass is also where you can hit a hotter club target if you want one. Whatever you do, trust your ears and monitors first.</p></details>
     <details><summary>Do the findings apply to my genre?</summary><p>MixFixer and Genre Snapshot use tonal-balance reference curves for 16 genres — from Pop and Hip-Hop to Drum &amp; Bass and Classical. Ref Match works with any reference track, no genre needed.</p></details>
+    <details><summary>Can the fix introduce phase problems my mix doesn't have?</summary><p>No. Every corrective filter in the fix chain runs with identical coefficients on the left and right channels, so the phase relationship between the channels — your stereo image and mono compatibility — is untouched. The fix uses no FFT or multi-band processing and no delay paths that could decorrelate the channels, and the strength control is a per-sample blend, so there is no comb filtering. Like any EQ (analog or digital), the fix does rotate phase within each channel in a frequency-dependent way, but identically on both sides — that is part of normal equalization, not a phase error. The only control that changes channel correlation is the Width slider (&gt;100% widens the side signal), and the Vinyl Safe target actually improves mono compatibility by summing the bass to mono.</p></details>
   </section>
 
   <section class="endcta">
@@ -298,7 +299,7 @@
 
   <footer>
     <span>&copy; 2026 MixMender &mdash; free browser tools for producers</span>
-    <span><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; Site build 1.1 (2026-12-11e)</span>
+    <span><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; Site build 1.1 (2026-12-11f)</span>
   </footer>
 
 </div>
