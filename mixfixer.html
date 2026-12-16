@@ -216,7 +216,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: trim-presets (2026-12-11i)</span> MixFixer is a <b>pre-master</b>: the fixed WAV is release-level for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a true-peak limiter (&minus;1 dBTP) and dither.
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: strength-curve (2026-12-11j)</span> MixFixer is a <b>pre-master</b>: the fixed WAV is release-level for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a true-peak limiter (&minus;1 dBTP) and dither.
   </div>
 </div>
 
@@ -403,7 +403,7 @@ function encodeWav(L, R, sr){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: trim-presets (2026-12-11h)");
+console.info("MixFixer build: strength-curve (2026-12-11j)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -853,9 +853,19 @@ function fullRenderStuck(){ return fullRenderBusy && fullRenderAt && (Date.now()
    per slider settle (matters a lot on low-RAM mobile browsers). */
 let fastL=null, fastR=null, fixBuf=null;
 
+/* Fix strength response curve (beta feedback): the slider keeps its 0-100
+   numbers, but the actual fix amount grows linearly only up to the midpoint
+   (50% slider = 50% fix) and then eases back down, so the 100% position lands
+   at 45% fix - the range beta testers found usable. Full-strength corrective
+   EQ read too bright/harsh, and this keeps the top of the slider musical. */
+function fixCurve(s){
+  s = Math.max(0, Math.min(100, +s || 0));
+  return (s <= 50 ? s : 50 - (s - 50) * 0.1) / 100;
+}
+
 function currentSettings(){
   return {
-    intensity: Math.max(0, Math.min(100, +$("fixStrength2").value || 0)) / 100,
+    intensity: fixCurve($("fixStrength2").value),
     bass: (+$("bassTrim").value)/10,
     mid: (+$("midTrim").value)/10,
     treble: (+$("trebleTrim").value)/10,
@@ -1115,7 +1125,7 @@ function finishFast(gen, intensity){
     if(Math.abs(st.treble) > 0.05) trims.push("treble "+(st.treble>0?"+":"")+st.treble.toFixed(1)+" dB");
     $("fixstat").innerHTML =
       `Fixed: <b>${lufsF.toFixed(1)} LUFS</b> (original ${lastMetrics.lufs.toFixed(1)}) \u00b7 ` +
-      `${eqBands} corrective EQ bands (2-pass) at ${Math.round(intensity*100)}% strength \u00b7 ` +
+      `${eqBands} corrective EQ bands (2-pass) at ${Math.max(0, Math.min(100, +$("fixStrength2").value || 0))}% strength \u00b7 ` +
       `${Math.abs(g)>0.05 ? "gain "+(g>=0?"+":"")+g.toFixed(1)+" dB toward \u221214 LUFS" : (intensity<0.005 ? "0% = original level" : "no loudness trim needed")}` +
       (trims.length ? " \u00b7 your trim (applied after loudness normalization): "+trims.join(", ") : "") +
       (st.lowCut ? " \u00b7 low cut "+(st.lowCut+20)+" Hz" : "") +
@@ -1189,7 +1199,7 @@ function setParam(p, v){
 }
 function liveSetStrength(){
   const ch = liveChain(); if(!ch) return;
-  const inten = (+$("fixStrength2").value)/100;
+  const inten = fixCurve($("fixStrength2").value);
   const g = inten * (typeof eqGainFull === "number" ? eqGainFull : 0);
   setParam(ch.gNode.gain, Math.abs(g) > 0.001 ? Math.pow(10, g/20) : 1);
   for(const e of ch.eq) setParam(e.node.gain, e.g0 * inten);
@@ -1209,7 +1219,7 @@ function buildFixChain(){
   if(!audioCtx) return null;
   teardownFixChain();
   const ctx = audioCtx, st = currentSettings(),
-        inten = (+$("fixStrength2").value)/100,
+        inten = fixCurve($("fixStrength2").value),
         g = inten * (typeof eqGainFull === "number" ? eqGainFull : 0);
   const all = [], eq = [];
   const mk = type => { const n = ctx.createBiquadFilter(); n.type = type; all.push(n); return n; };
