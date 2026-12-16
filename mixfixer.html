@@ -74,6 +74,7 @@
   .dlbtn{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:8px 14px;font-size:12px;cursor:pointer}
   .dlbtn:hover{color:var(--text);border-color:var(--accent)}
   .dlbtn .spin{width:13px;height:13px;border-width:2px;margin-right:7px;vertical-align:-2px}
+  .bitsel{background:var(--panel2);border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:7px 8px;font-size:12px;cursor:pointer}
   .fixstat{font-size:13px;color:var(--muted);margin-top:12px;line-height:1.5}
   input[type=range]{accent-color:var(--accent);vertical-align:middle;width:110px}
   .slabel{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px;white-space:nowrap}
@@ -184,6 +185,7 @@
         <button class="pbtn" id="play">&#9654; Play</button>
         <div class="seek" id="seek"><canvas id="waveform" width="1200" height="36"></canvas></div>
         <div class="time" id="time">0:00 / 0:00</div>
+        <select id="dlBits" class="bitsel" title="WAV bit depth (16-bit is TPDF-dithered)"><option value="16">16-bit</option><option value="24">24-bit</option></select>
         <button class="dlbtn" id="dl">&#11015; Fixed WAV</button>
       </div>
       <div class="prow trimrow">
@@ -216,7 +218,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: strength-curve (2026-12-16a)</span> MixFixer is a <b>pre-master</b>: the fixed WAV is release-level for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a true-peak limiter (&minus;1 dBTP) and dither.
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: export-package (2026-12-16b)</span> MixFixer is a <b>pre-master</b>: the exported WAV carries a &minus;1 dBTP true-peak ceiling and TPDF dither (16-bit), so it is clip-safe for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a full mastering pass.
   </div>
 </div>
 
@@ -385,25 +387,101 @@ const GENRE_NAMES = { pop:"Pop", rock:"Rock & Indie", metal:"Metal / Hard Rock",
   disco:"Disco & Funk", acoustic:"Acoustic / Jazz", folk:"Country / Folk",
   classical:"Classical / Cinematic", lofi:"Lo-fi / Chillhop" };
 
-/* Safety WAV export (16-bit stereo PCM) */
-function encodeWav(L, R, sr){
-  const n = L.length, bytes = 44 + n*4, buf = new ArrayBuffer(bytes), v = new DataView(buf);
+/* ================= Export package: true-peak ceiling + TPDF dither + 16/24-bit ================= */
+
+/* TPDF dither noise: triangular distribution in [-1, 1) LSB */
+function tpdf(){ return Math.random() + Math.random() - 1; }
+
+/* True-peak estimate (linear) via 4x polyphase oversampling.
+   Blackman-windowed sinc kernels (33 taps per phase); only regions around
+   large samples are oversampled, because inter-sample overshoot can only
+   occur near large samples - this keeps a full-length song fast. */
+let _tpKernels = null;
+function tpKernels(){
+  if(_tpKernels) return _tpKernels;
+  const TAPS = 33, HALF = (TAPS-1)/2, PH = 4;
+  _tpKernels = { TAPS, HALF, phases: [] };
+  for(let p=1;p<PH;p++){
+    const d = p/PH, k = new Float64Array(TAPS);
+    let sum = 0;
+    for(let j=0;j<TAPS;j++){
+      const t = j - HALF - d;
+      const sinc = t===0 ? 1 : Math.sin(Math.PI*t)/(Math.PI*t);
+      const w = 0.42 + 0.5*Math.cos(Math.PI*t/HALF) + 0.08*Math.cos(2*Math.PI*t/HALF);
+      k[j] = sinc*w; sum += k[j];
+    }
+    for(let j=0;j<TAPS;j++) k[j] /= sum;
+    _tpKernels.phases.push(k);
+  }
+  return _tpKernels;
+}
+function truePeak(L, R){
+  const n = L.length, K = tpKernels(), TAPS = K.TAPS, HALF = K.HALF;
+  let sp = 0;
+  for(let i=0;i<n;i++){
+    const a = Math.abs(L[i]), b = Math.abs(R[i]);
+    if(a>sp) sp=a; if(b>sp) sp=b;
+  }
+  if(sp === 0) return 0;
+  const thr = sp*0.8, margin = HALF + 2;
+  const runs = [];
+  let start = -1;
+  for(let i=0;i<n;i++){
+    const hot = Math.abs(L[i]) > thr || Math.abs(R[i]) > thr;
+    if(hot && start < 0) start = i;
+    if(!hot && start >= 0){ runs.push([start, i-1]); start = -1; }
+  }
+  if(start >= 0) runs.push([start, n-1]);
+  let tp = sp;
+  for(const [s0,e0] of runs){
+    const s = Math.max(0, s0-margin), e = Math.min(n, e0+1+margin);
+    for(const x of [L, R]) for(const k of K.phases){
+      for(let m=s+HALF; m<e-HALF; m++){
+        let acc = 0;
+        for(let j=0;j<TAPS;j++) acc += k[j]*x[m-HALF+j];
+        const a = acc<0 ? -acc : acc;
+        if(a>tp) tp = a;
+      }
+    }
+  }
+  return tp;
+}
+
+/* Safety WAV export (16-bit TPDF-dithered or 24-bit stereo PCM, optional
+   -1 dBTP true-peak ceiling). Works on copies: the played/previewed buffers
+   are never modified. */
+function encodeWav(L, R, sr, bits, ceilingDb){
+  bits = (bits === 24) ? 24 : 16;
+  const n = L.length, frame = (bits/8)*2, bytes = 44 + n*frame,
+        buf = new ArrayBuffer(bytes), v = new DataView(buf);
   const wstr = (o,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
   wstr(0,"RIFF"); v.setUint32(4, bytes-8, true); wstr(8,"WAVE");
   wstr(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,2,true);
-  v.setUint32(24,sr,true); v.setUint32(28,sr*4,true); v.setUint16(32,4,true); v.setUint16(34,16,true);
-  wstr(36,"data"); v.setUint32(40,n*4,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*frame,true); v.setUint16(32,frame,true); v.setUint16(34,bits,true);
+  wstr(36,"data"); v.setUint32(40,n*frame,true);
+  const cl = Float32Array.from(L), cr = Float32Array.from(R);
+  if(ceilingDb !== undefined && ceilingDb !== null && isFinite(ceilingDb)){
+    const tp = truePeak(cl, cr);
+    if(tp > 0){
+      const g = Math.pow(10, ceilingDb/20) / tp;
+      if(g < 1){ for(let i=0;i<n;i++){ cl[i]*=g; cr[i]*=g; } }
+    }
+  }
+  const full = (1<<(bits-1)) - 1, lo = -(1<<(bits-1));
   let o=44;
   for(let i=0;i<n;i++){
-    v.setInt16(o, Math.max(-32768,Math.min(32767, Math.round(L[i]*32767))), true); o+=2;
-    v.setInt16(o, Math.max(-32768,Math.min(32767, Math.round(R[i]*32767))), true); o+=2;
+    let a = Math.round(cl[i]*full + tpdf()); if(a>full) a=full; else if(a<lo) a=lo;
+    let b = Math.round(cr[i]*full + tpdf()); if(b>full) b=full; else if(b<lo) b=lo;
+    if(bits===16){ v.setInt16(o,a,true); v.setInt16(o+2,b,true); o+=4; }
+    else { v.setUint8(o,a&255); v.setUint8(o+1,(a>>8)&255); v.setUint8(o+2,(a>>16)&255);
+           v.setUint8(o+3,b&255); v.setUint8(o+4,(b>>8)&255); v.setUint8(o+5,(b>>16)&255); o+=6; }
   }
   return new Blob([buf], {type:"audio/wav"});
 }
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: strength-curve (2026-12-16a)");
+console.info("MixFixer build: export-package (2026-12-16b)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -1461,7 +1539,7 @@ $("dl").addEventListener("click", ()=>{
   btn.innerHTML = "<span class=\"spin on\"></span> Preparing&hellip;";
   setTimeout(()=>{
     try{
-      const url = URL.createObjectURL(encodeWav(FIX.L, FIX.R, FIX.sr));
+      const url = URL.createObjectURL(encodeWav(FIX.L, FIX.R, FIX.sr, +$("dlBits").value, -1));
       const a = document.createElement("a");
       a.href=url;
       a.download=(lastFileBase ? lastFileBase + "_" : "") + "mixfixer-fixed.wav";

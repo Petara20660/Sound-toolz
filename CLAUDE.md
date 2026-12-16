@@ -8,7 +8,7 @@ Three standalone single-file web tools plus the MixMender landing page (index.ht
 |---|---|
 | `index.html` | **MixMender** landing page: hero, 3 tool cards (relative links), how-it-works steps, demo video (media/mixmender-demo.mp4, unified ~47 s 3-tool walkthrough), FAQ; same CSS variables as the tools; open-beta banner + `early-access` email signup (Netlify Forms) |
 | `robots.txt` / `sitemap.xml` / `privacy.html` / `terms.html` | Static-host plumbing: robots + sitemap point at https://mixmender.com; privacy/terms are English legal templates styled like index.html with amber `[...]` placeholders (co-op name, business ID, email, date, payment provider) to fill in before publishing |
-| `mixfixer.html` | Mix diagnosis: spectral analysis vs. genre reference, loudness/dynamics metrics (incl. `subDb` sub-<40 Hz share), windowed stereo-correlation chart (`drawCorrChart`), plain-English findings that adapt to the **Release target** select (`vtarget`: any / streaming / club / vinyl) |
+| `mixfixer.html` | Mix diagnosis: spectral analysis vs. genre reference, loudness/dynamics metrics (incl. `subDb` sub-<40 Hz share), windowed stereo-correlation chart (`drawCorrChart`), plain-English findings that adapt to the **Release target** select (`vtarget`: any / streaming / club / vinyl); **export package**: `encodeWav(L,R,sr,bits,ceilingDb)` writes 16-bit (TPDF-dithered, `tpdf()`) or 24-bit PCM chosen by the `#dlBits` select, applies a −1 dBTP ceiling via gain trim measured by `truePeak` (4× polyphase oversampling, Blackman-windowed sinc 33 taps/phase, only oversamples runs around samples > 80 % of the sample peak for speed), and works on copies so playback/preview buffers are never mutated |
 | `genre-snapshot.html` | Renders a mix through 3 mastering styles (A/B/C) with synced A/B playback and WAV export; `useBuffer(buf)` shared by file load and the synthesized demo track; `renderAll(L,R,sr,onDone)` renders the 3 profiles one per macrotask (guarded by `renderSeq`, UI updates between profiles) and calls `onDone` when all buffers exist; per-card **Strength** sliders (0–100 %) blend the untouched original (`origL/origR`) with the full-strength `versions[p]` per sample into `rendered[p]` (`applyStrength`, `strSeq`-guarded, 140 ms debounce, 262144-sample chunks) written back into `buffers[p]`; 0 % = sample-exact original, 100 % reuses `versions[p]` directly; playback restarts on the blended buffer, export uses `rendered[active]` |
 | `ref-match.html` | **Ref Match**: drop your mix + 1–3 reference tracks (`refs[]` averaged into one `refShape`/`refLufs` model via `rebuildRefModel`, `refGen`-guarded, removable chips via `removeRef`/`renderRefChips`) → measures the tonal difference (10-band shapes for both, LUFS, `loudGainDb` = clamp(refLufs − mixLufs, −12, +6)), plain-English findings, then **Build Match** renders a single-pass corrective EQ (per-band delta = ref − mix, ×0.8, capped ±6 dB, HF softened; `buildMatchSteps` → `renderMatch` per-step setTimeout chain, cached in matchL/matchR with originals in matchOrigL/matchOrigR) and A/B playback with waveform seek |
 | `README.md` | Embedding instructions and roadmap |
@@ -45,10 +45,17 @@ EOF
 node --check /tmp/check.js && echo OK
 ```
 
+Numerical regression tests (real page code, no browser):
+
+```bash
+node tests/phase-correlation-test.js     # phase safety + fix strength curve
+node tests/export-package-test.js        # WAV export: TP ceiling, dither, 16/24-bit
+```
+
 Manual test: open the file directly in a browser (double-click, file:// works), drop any stereo WAV/MP3, and confirm: analysis completes, chart draws, findings appear (mixfixer) / three snapshots render and A/B switching keeps position (genre-snapshot).
 
 ## Known MVP limitations (do not "fix" silently)
 
 - LUFS and peak are approximations, not certified metering.
-- The limiter is a safety soft-clip, not true-peak limiting.
+- The playback limiter is a safety soft-clip, not true-peak limiting; the **export** applies a −1 dBTP ceiling by gain-trimming the whole file (4× oversampled true-peak estimate) — it never pumps or re-limits individual peaks.
 - Reference comparison is heuristic guidance, not a mastering verdict.
