@@ -80,7 +80,10 @@
   input[type=range]{accent-color:var(--accent);vertical-align:middle;width:110px}
   .slabel{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px;white-space:nowrap}
   .slabel b{color:var(--text);font-weight:600;min-width:44px;font-variant-numeric:tabular-nums}
-  .trimrow{margin-top:12px;flex-wrap:wrap;gap:18px}
+  .trimrow{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px 24px;align-items:center}
+  .trimrow .fixhint{grid-column:1/-1;max-width:none}
+  .slabel .slab{flex:none;width:92px}
+  .slabel input[type=range]{flex:1;min-width:70px;width:auto}
   .fixstat b{color:var(--accent)}
   @media(max-width:560px){.metrics{grid-template-columns:repeat(2,1fr)}}
 </style>
@@ -190,25 +193,25 @@
         <button class="dlbtn" id="dl">&#11015; Fixed WAV</button>
       </div>
       <div class="prow trimrow">
-        <label class="slabel">Fix strength
+        <label class="slabel"><span class="slab">Fix strength</span>
           <input type="range" id="fixStrength2" min="0" max="100" value="100"><b id="strengthVal2">100%</b>
         </label>
-        <label class="slabel">Bass trim
+        <label class="slabel"><span class="slab">Bass trim</span>
           <input type="range" id="bassTrim" min="-60" max="60" value="0"><b id="bassVal">0.0 dB</b>
         </label>
-        <label class="slabel">Mid trim
+        <label class="slabel"><span class="slab">Mid trim</span>
           <input type="range" id="midTrim" min="-60" max="60" value="0"><b id="midVal">0.0 dB</b>
         </label>
-        <label class="slabel">Treble trim
+        <label class="slabel"><span class="slab">Treble trim</span>
           <input type="range" id="trebleTrim" min="-60" max="60" value="0"><b id="trebleVal">0.0 dB</b>
         </label>
-        <label class="slabel">Low cut
+        <label class="slabel"><span class="slab">Low cut</span>
           <input type="range" id="lowCut" min="0" max="60" value="0"><b id="lowCutVal">Off</b>
         </label>
-        <label class="slabel">Width
+        <label class="slabel"><span class="slab">Width</span>
           <input type="range" id="fixWidth" min="0" max="130" value="100"><b id="fixWidthVal">100%</b><canvas id="corrMeter" width="144" height="32" class="corrmeter" title="Live stereo correlation of the fixed mix (a 2 s window follows the playback position): green = mono-safe, amber = very wide, red = mono/phase problems"></canvas>
         </label>
-        <label class="slabel">Output
+        <label class="slabel"><span class="slab">Output</span>
           <input type="range" id="outTrim" min="-60" max="60" value="0"><b id="outVal">0.0 dB</b>
         </label>
         <button class="pbtn" id="resetSug" title="Back to the suggested settings">&#8634; Suggested</button>
@@ -219,7 +222,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: corr-meter (2026-12-21b)</span> MixFixer is a <b>pre-master</b>: the exported WAV carries a &minus;1 dBTP true-peak ceiling and TPDF dither (16-bit), so it is clip-safe for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a full mastering pass.
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: corr-meter (2026-12-21c)</span> MixFixer is a <b>pre-master</b>: the exported WAV carries a &minus;1 dBTP true-peak ceiling and TPDF dither (16-bit), so it is clip-safe for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a full mastering pass.
   </div>
 </div>
 
@@ -482,7 +485,7 @@ function encodeWav(L, R, sr, bits, ceilingDb){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: corr-meter (2026-12-21b)");
+console.info("MixFixer build: corr-meter (2026-12-21c)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
