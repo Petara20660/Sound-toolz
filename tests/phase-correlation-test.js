@@ -223,7 +223,7 @@ function crossSpectrum(A, B){
     prev = v;
   }
   check("T4 fixCurve: 0% = original", c0 === 0, "fixCurve(0)=" + c0);
-  check("T4 fixCurve: 100% = 55% fix", Math.abs(c100 - 0.55) < 1e-12, "fixCurve(100)=" + c100);
+  check("T4 fixCurve: 100% = 60% fix", Math.abs(c100 - 0.60) < 1e-12, "fixCurve(100)=" + c100);
   check("T4 fixCurve: monotonic rising", mono, "");
 }
 
