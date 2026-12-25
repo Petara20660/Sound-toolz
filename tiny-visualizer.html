@@ -1,148 +1,77 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>tiny.visualizer — Generative 3D Music Video Studio</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>tiny.visualizer // Generative 3D Music Studio</title>
 <style>
   :root{
-    --lime:#BFFF00;
-    --panel:rgba(12,20,14,0.45);
-    --border:rgba(191,255,0,0.22);
+    --holo:#BFFF00;
+    --holo-dim:rgba(191,255,0,0.22);
+    --holo-glow:rgba(191,255,0,0.6);
+    --bg-dark:#030502;
+    --panel-bg:rgba(5,8,2,0.86);
     --p-primary:#BFFF00; --p-secondary:#00FF88; --p-accent:#CCFF00; --p-glow:#BFFF00;
   }
-  *{ box-sizing:border-box; }
-  html,body{ height:100%; }
-  body{ margin:0; background:#040605; color:#DCE8D8; font-family:'Space Grotesk',system-ui,sans-serif; overflow:hidden; }
-  .mono{ font-family:'JetBrains Mono',monospace; }
-  .glass{ background:var(--panel); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); border:1px solid var(--border); }
-  .hud-label{ font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:0.18em; text-transform:uppercase; color:rgba(191,255,0,0.65); margin:0 0 8px; }
-  .dot{ width:9px; height:9px; border-radius:50%; background:var(--p-primary); box-shadow:0 0 12px var(--p-glow); animation:pulse 1.6s ease-in-out infinite; flex-shrink:0; }
-  @keyframes pulse{ 0%,100%{ opacity:1; transform:scale(1); } 50%{ opacity:.35; transform:scale(.75); } }
-  button{ font-family:inherit; color:inherit; cursor:pointer; }
-  .btn{ border:1px solid var(--border); background:rgba(191,255,0,0.06); border-radius:10px; padding:8px 10px; font-size:12px; transition:all .15s; }
-  .btn:hover{ background:rgba(191,255,0,0.14); border-color:rgba(191,255,0,0.5); }
-  .btn.active{ background:var(--p-primary); color:#040605; border-color:var(--p-primary); font-weight:600; }
-  .aspect-btn{ padding:4px 12px; border-radius:999px; font-family:'JetBrains Mono',monospace; font-size:11px; border:1px solid transparent; background:transparent; }
-  .aspect-btn.active{ background:var(--p-primary); color:#040605; }
-  input[type=text],input[type=number]{ background:rgba(4,6,5,0.6); border:1px solid var(--border); border-radius:10px; padding:8px 10px; color:#E8FFE0; font-family:'JetBrains Mono',monospace; font-size:12px; width:100%; outline:none; }
-  input[type=text]:focus,input[type=number]:focus{ border-color:var(--p-primary); }
-  input[type=range]{ -webkit-appearance:none; appearance:none; height:4px; border-radius:2px; background:rgba(191,255,0,0.18); outline:none; cursor:pointer; }
-  input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:12px; height:12px; border-radius:50%; background:var(--p-primary); box-shadow:0 0 8px var(--p-glow); cursor:pointer; }
-  input[type=range]::-moz-range-thumb{ width:12px; height:12px; border-radius:50%; background:var(--p-primary); border:none; cursor:pointer; }
-  .dropzone{ border:1px dashed rgba(191,255,0,0.35); border-radius:12px; padding:14px; text-align:center; font-size:11px; line-height:1.6; color:rgba(220,232,216,0.7); transition:all .15s; cursor:pointer; }
-  .dropzone.dragover{ background:rgba(191,255,0,0.12); border-color:var(--p-primary); color:#E8FFE0; }
-  #stage{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:84px 16px 120px; }
-  #canvasWrap{ position:relative; }
-  #canvasWrap canvas{ width:100% !important; height:100% !important; display:block; border-radius:6px; position:relative; z-index:1; }
-  .vignette{ pointer-events:none; position:absolute; inset:0; z-index:2; border-radius:6px; box-shadow:inset 0 0 140px rgba(0,0,0,0.85); }
-  .hud-hidden #dock,.hud-hidden #transport,.hud-hidden #drawer,.hud-hidden #drawerTab{ display:none !important; }
-  #drawer{ transition:transform .3s ease; }
-  #drawer.open{ transform:translateX(0) !important; }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  body,html{ width:100%; height:100%; overflow:hidden; background-color:var(--bg-dark); color:var(--holo); font-family:'Courier New',Courier,monospace; }
+  #canvas-container{ position:fixed; inset:0; z-index:1; }
+  #canvas-container canvas{ display:block; }
+  .holo-overlay{ position:fixed; inset:0; z-index:2; pointer-events:none; background:linear-gradient(rgba(18,16,16,0) 50%,rgba(0,0,0,0.25) 50%),radial-gradient(circle at center,transparent 62%,rgba(0,0,0,0.78) 100%); background-size:100% 4px,100% 100%; }
+  #hud{ position:fixed; inset:0; z-index:10; pointer-events:none; display:flex; flex-direction:column; justify-content:space-between; padding:14px; gap:10px; transition:opacity .3s ease; }
+  .hud-hidden #hud{ opacity:0; pointer-events:none; }
+  .hud-hidden #hud .hud-panel{ pointer-events:none; }
+  .hud-hidden #drawer{ display:none; }
+  .hud-panel{ pointer-events:auto; background:var(--panel-bg); border:1px solid var(--holo); box-shadow:0 0 14px var(--holo-dim),inset 0 0 10px var(--holo-dim); backdrop-filter:blur(8px); padding:10px 14px; }
+  header{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-right:95px; flex-shrink:0; }
+  .brand{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  .brand h1{ font-size:1.35rem; letter-spacing:2px; text-shadow:0 0 10px var(--holo-glow); }
+  .brand span{ font-size:.7rem; opacity:.85; border:1px solid var(--holo-dim); padding:2px 6px; }
+  .status-bar{ display:flex; gap:14px; font-size:.78rem; flex-wrap:wrap; }
+  .status-item span{ opacity:.75; }
+  .mid-controls{ display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex:1; min-height:0; }
+  .world-menu{ display:flex; flex-direction:column; gap:5px; width:235px; flex-shrink:0; max-height:100%; overflow-y:auto; }
+  .right-panel{ display:flex; flex-direction:column; gap:6px; width:235px; flex-shrink:0; max-height:100%; overflow-y:auto; }
+  .section-title{ font-size:.68rem; letter-spacing:1.2px; opacity:.85; margin-bottom:2px; border-bottom:1px solid var(--holo-dim); padding-bottom:3px; }
+  .world-btn{ background:transparent; color:var(--holo); border:1px solid var(--holo-dim); padding:6px 8px; text-align:left; font-family:inherit; font-size:.75rem; cursor:pointer; transition:all .2s; display:flex; justify-content:space-between; width:100%; text-transform:uppercase; letter-spacing:.5px; }
+  .world-btn:hover{ border-color:var(--holo); background:var(--holo-dim); }
+  .world-btn.active{ background:var(--holo); color:var(--bg-dark); font-weight:bold; box-shadow:0 0 12px var(--holo-glow); }
+  .seed-row{ display:flex; gap:5px; }
+  input[type="text"],input[type="number"]{ background:rgba(0,0,0,.8); border:1px solid var(--holo); color:var(--holo); padding:5px 7px; font-family:inherit; font-size:.8rem; width:100%; outline:none; user-select:text; min-width:0; }
+  footer{ display:flex; flex-direction:column; gap:8px; flex-shrink:0; }
+  .timeline-wrap{ display:flex; align-items:center; gap:10px; font-size:.78rem; }
+  input[type="range"]{ -webkit-appearance:none; appearance:none; width:100%; height:4px; background:var(--holo-dim); outline:none; cursor:pointer; }
+  input[type="range"]::-webkit-slider-thumb{ -webkit-appearance:none; appearance:none; width:13px; height:13px; background:var(--holo); box-shadow:0 0 8px var(--holo); cursor:pointer; }
+  input[type="range"]::-moz-range-thumb{ width:13px; height:13px; background:var(--holo); border:none; box-shadow:0 0 8px var(--holo); cursor:pointer; }
+  .deck-controls{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+  .btn-group{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  button,.file-label{ background:rgba(191,255,0,.08); color:var(--holo); border:1px solid var(--holo); padding:6px 10px; font-family:inherit; font-size:.74rem; cursor:pointer; text-transform:uppercase; letter-spacing:.8px; transition:all .2s; display:inline-flex; align-items:center; justify-content:center; gap:5px; }
+  button:hover,.file-label:hover{ background:var(--holo); color:var(--bg-dark); box-shadow:0 0 12px var(--holo-glow); }
+  button:disabled{ opacity:.35; pointer-events:none; }
+  button.recording{ background:#ff2a2a; border-color:#ff2a2a; color:#fff; animation:pulseRec 1.2s infinite; }
+  @keyframes pulseRec{ 0%,100%{ box-shadow:0 0 5px #ff2a2a; } 50%{ box-shadow:0 0 20px #ff2a2a; } }
+  input[type="file"]{ display:none; }
+  .track-name{ font-size:.76rem; max-width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.95; }
+  #hudToggle{ position:fixed; top:14px; right:14px; z-index:20; padding:6px 9px; font-size:.7rem; background:var(--panel-bg); }
+  #dropzone.dragover{ background:var(--holo); color:var(--bg-dark); box-shadow:0 0 12px var(--holo-glow); }
+  .meter{ height:4px; background:var(--holo-dim); width:100%; overflow:hidden; }
+  .meter > div{ height:100%; background:var(--holo); box-shadow:0 0 6px var(--holo-glow); width:0%; transition:width .08s linear; }
+  #exportProgress{ display:flex; flex-direction:column; gap:4px; font-size:.7rem; min-width:180px; flex:1; }
+  #exportProgress.hidden{ display:none; }
+  #exportLabel{ opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .aspect-btn{ padding:4px 8px; font-size:.7rem; }
+  .aspect-btn.active{ background:var(--holo); color:var(--bg-dark); box-shadow:0 0 12px var(--holo-glow); }
+  #drawer{ position:fixed; top:0; right:0; height:100%; width:320px; max-width:85vw; z-index:40; transform:translateX(100%); transition:transform .3s ease; background:var(--panel-bg); border:1px solid var(--holo); border-right:none; box-shadow:0 0 14px var(--holo-dim); padding:14px; overflow-y:auto; }
+  #drawer.open{ transform:translateX(0); }
+  .take-item{ border:1px solid var(--holo-dim); background:rgba(0,0,0,.5); padding:8px; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .take-name{ font-size:.75rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .take-meta{ font-size:.65rem; opacity:.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .take-actions{ display:flex; gap:4px; flex-shrink:0; }
+  .take-actions button{ padding:3px 7px; font-size:.7rem; }
   ::-webkit-scrollbar{ width:6px; height:6px; }
-  ::-webkit-scrollbar-thumb{ background:rgba(191,255,0,0.25); border-radius:3px; }
-  ::-webkit-scrollbar-track{ background:transparent; }
-  .meter{ height:4px; border-radius:2px; background:rgba(191,255,0,0.15); overflow:hidden; }
-  .meter > div{ height:100%; background:var(--p-primary); box-shadow:0 0 6px var(--p-glow); width:0%; transition:width .08s linear; }
-  .world-btn{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  ::-webkit-scrollbar-thumb{ background:var(--holo-dim); }
+  @media (max-width:768px){ .mid-controls{ flex-direction:column; overflow-y:auto; } .world-menu,.right-panel{ width:100%; max-height:none; } }
 </style>
-</head>
-<body>
-<div id="app">
-  <main id="stage">
-    <div id="canvasWrap">
-      <div class="vignette"></div>
-    </div>
-  </main>
-
-  <header id="topbar" class="glass fixed top-0 left-0 right-0 z-30 flex items-center justify-between px-4 sm:px-6 py-3" style="border-top:none;border-left:none;border-right:none;">
-    <div class="flex items-center gap-3 min-w-0">
-      <span class="dot"></span>
-      <h1 class="text-base sm:text-lg font-semibold tracking-tight whitespace-nowrap">tiny<span style="color:var(--p-primary)">.</span>visualizer</h1>
-      <span class="mono text-[9px] sm:text-[10px] tracking-[0.2em] opacity-40 hidden md:inline">GENERATIVE 3D MUSIC VIDEO STUDIO</span>
-    </div>
-    <div class="flex items-center gap-2">
-      <div class="glass rounded-full p-1 flex gap-1" id="aspectSwitch">
-        <button class="aspect-btn active" data-aspect="16:9">16:9</button>
-        <button class="aspect-btn" data-aspect="9:16">9:16</button>
-        <button class="aspect-btn" data-aspect="1:1">1:1</button>
-      </div>
-      <button id="hudToggle" class="btn mono text-[11px]" style="padding:6px 12px;">HUD</button>
-    </div>
-  </header>
-
-  <aside id="dock" class="glass fixed left-3 top-[76px] z-20 w-[290px] max-h-[calc(100vh-230px)] overflow-y-auto rounded-2xl p-4 space-y-5">
-    <section>
-      <h2 class="hud-label">Audio Input</h2>
-      <div id="dropzone" class="dropzone mono">
-        drop .mp3 / .wav here<br><span class="opacity-50">or click to browse</span>
-      </div>
-      <input id="fileInput" type="file" accept=".mp3,.wav,audio/*" class="hidden">
-      <button id="demoBtn" class="btn w-full mt-2 mono text-[11px]">⚡ Demo-Synth</button>
-      <div id="audioInfo" class="mono text-[10px] mt-2 opacity-60 truncate">no audio loaded — synth ready</div>
-    </section>
-
-    <section>
-      <h2 class="hud-label">Worlds</h2>
-      <div id="worldGrid" class="grid grid-cols-1 gap-1.5"></div>
-    </section>
-
-    <section>
-      <h2 class="hud-label">Prompt Keywords</h2>
-      <input id="promptInput" type="text" placeholder="neon, ocean, crystal, cosmic…">
-      <div id="styleHint" class="mono text-[10px] mt-1.5 opacity-60">style: default_hologram</div>
-    </section>
-
-    <section>
-      <h2 class="hud-label">Seed</h2>
-      <div class="flex gap-2">
-        <input id="seedInput" type="number" class="mono" style="flex:1;min-width:0;">
-        <button id="regenBtn" class="btn whitespace-nowrap mono text-[11px]">↻ Regenerate</button>
-      </div>
-    </section>
-
-    <section>
-      <button id="exportBtn" class="btn w-full mono text-[12px]" style="border-color:var(--p-primary);color:var(--p-primary);padding:10px;">↓ Export Video</button>
-      <div id="exportProgress" class="hidden mt-2">
-        <div class="meter"><div id="exportBar"></div></div>
-        <div id="exportLabel" class="mono text-[10px] mt-1 opacity-70">recording…</div>
-      </div>
-    </section>
-  </aside>
-
-  <footer id="transport" class="glass fixed bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-2xl px-4 py-3 flex items-center gap-3 sm:gap-4" style="width:min(940px,calc(100vw - 24px));">
-    <button id="playBtn" class="btn flex items-center justify-center text-sm" style="border-radius:50%;width:40px;height:40px;padding:0;flex-shrink:0;">▶</button>
-    <span id="timeNow" class="mono text-[11px]" style="width:36px;text-align:right;flex-shrink:0;">0:00</span>
-    <input id="scrubber" type="range" min="0" max="1000" value="0" style="flex:1;min-width:60px;">
-    <span id="timeTotal" class="mono text-[11px]" style="width:36px;flex-shrink:0;">0:00</span>
-    <div class="hidden md:flex items-center gap-3 mono text-[10px]">
-      <div style="width:44px;">BPM <span id="roBpm">--</span></div>
-      <div style="width:76px;"><div class="flex justify-between"><span>BASS</span><span id="roBass">0</span></div><div class="meter mt-1"><div id="roBassBar"></div></div></div>
-      <div style="width:76px;"><div class="flex justify-between"><span>MID</span><span id="roMid">0</span></div><div class="meter mt-1"><div id="roMidBar"></div></div></div>
-      <div style="width:76px;"><div class="flex justify-between"><span>HIGH</span><span id="roHigh">0</span></div><div class="meter mt-1"><div id="roHighBar"></div></div></div>
-    </div>
-    <div class="flex items-center gap-2" style="flex-shrink:0;">
-      <span class="mono text-[10px] opacity-60">VOL</span>
-      <input id="volume" type="range" min="0" max="100" value="80" style="width:64px;">
-    </div>
-  </footer>
-
-  <button id="drawerTab" class="glass fixed right-0 top-1/2 -translate-y-1/2 z-30 rounded-l-xl px-2 py-4 mono text-[10px] tracking-[0.2em]" style="writing-mode:vertical-rl;">SAVED TAKES</button>
-
-  <aside id="drawer" class="glass fixed right-0 top-0 h-full w-[320px] max-w-[85vw] z-40 translate-x-full p-5 overflow-y-auto" style="border-top:none;border-right:none;border-bottom:none;">
-    <div class="flex items-center justify-between mb-4">
-      <h2 class="hud-label" style="margin:0;">Saved Takes</h2>
-      <button id="drawerClose" class="btn mono text-[11px]" style="padding:4px 10px;">✕</button>
-    </div>
-    <button id="saveTakeBtn" class="btn w-full mono text-[11px] mb-4">+ Save Current Take</button>
-    <div id="takesList" class="space-y-2"></div>
-  </aside>
-</div>
-
 <script type="importmap">
 {
   "imports": {
@@ -151,7 +80,98 @@
   }
 }
 </script>
+</head>
+<body>
+<div id="canvas-container"></div>
+<div class="holo-overlay"></div>
+
+<button id="hudToggle" title="Hide or show the interface (H)">[HUD: ON]</button>
+
+<div id="hud">
+  <header class="hud-panel">
+    <div class="brand">
+      <h1>tiny.visualizer</h1>
+      <span>8 WORLDS // WEB AUDIO // WEBM EXPORT</span>
+    </div>
+    <div class="status-bar">
+      <div class="status-item"><span>BPM:</span> <strong id="roBpm">--</strong></div>
+      <div class="status-item"><span>BASS:</span> <strong id="roBass">000</strong></div>
+      <div class="status-item"><span>MID:</span> <strong id="roMid">000</strong></div>
+      <div class="status-item"><span>HIGH:</span> <strong id="roHigh">000</strong></div>
+      <div class="status-item"><span>FPS:</span> <strong id="stat-fps">60</strong></div>
+    </div>
+  </header>
+
+  <div class="mid-controls">
+    <aside class="hud-panel world-menu">
+      <div class="section-title">// 3D WORLDS (1-8)</div>
+      <div id="worldGrid" style="display:flex;flex-direction:column;gap:5px;"></div>
+    </aside>
+
+    <aside class="hud-panel right-panel">
+      <div class="section-title">// AUDIO INPUT</div>
+      <div id="dropzone" class="file-label" style="width:100%;">🎵 LOAD MP3 / WAV (DROP)</div>
+      <input type="file" id="fileInput" accept=".mp3,.wav,audio/*">
+      <button id="demoBtn" style="width:100%;">⚡ DEMO-SYNTH</button>
+      <div class="track-name" id="audioInfo">No audio file — demo ready</div>
+
+      <div class="section-title" style="margin-top:6px;">// PROMPT / STYLE</div>
+      <input type="text" id="promptInput" placeholder="neon, ocean, crystal, cosmic…">
+      <div id="styleHint" style="font-size:.65rem;opacity:.6;">style: default_hologram</div>
+
+      <div class="section-title" style="margin-top:6px;">// SEED</div>
+      <div class="seed-row">
+        <input type="text" inputmode="numeric" id="seedInput" value="424242">
+        <button id="regenBtn" title="Randomize seed and regenerate">↻</button>
+      </div>
+
+      <div class="section-title" style="margin-top:6px;">// SAVED TAKES</div>
+      <button id="drawerTab" style="width:100%;">OPEN SAVED TAKES</button>
+      <button id="saveTakeBtn" style="width:100%;">+ SAVE CURRENT TAKE</button>
+    </aside>
+  </div>
+
+  <footer class="hud-panel">
+    <div class="timeline-wrap">
+      <span id="timeNow">00:00</span>
+      <input type="range" id="scrubber" value="0" min="0" max="1000" step="1">
+      <span id="timeTotal">00:00</span>
+    </div>
+    <div class="deck-controls">
+      <div class="btn-group">
+        <button id="playBtn">▶ PLAY</button>
+        <span style="font-size:.7rem;opacity:.75;">VOL</span>
+        <input type="range" id="volume" min="0" max="100" value="80" style="width:90px;">
+      </div>
+      <div class="btn-group" style="flex:1;justify-content:flex-end;">
+        <div id="exportProgress" class="hidden">
+          <div class="meter"><div id="exportBar"></div></div>
+          <div id="exportLabel">recording…</div>
+        </div>
+        <button id="exportBtn">● RECORD VIDEO</button>
+      </div>
+    </div>
+    <div class="deck-controls">
+      <span style="font-size:.65rem;opacity:.6;">ASPECT / EXPORT:</span>
+      <div class="btn-group" id="aspectSwitch">
+        <button class="aspect-btn active" data-aspect="16:9">16:9</button>
+        <button class="aspect-btn" data-aspect="9:16">9:16</button>
+        <button class="aspect-btn" data-aspect="1:1">1:1</button>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<aside id="drawer">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+    <div class="section-title" style="margin:0;border:none;">// SAVED TAKES</div>
+    <button id="drawerClose">✕</button>
+  </div>
+  <div id="takesList"></div>
+</aside>
+
 <script type="module">
+
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -213,7 +233,7 @@ function hexA(hex, a){
 }
 function formatTime(s){
   if (!isFinite(s) || s < 0) s = 0;
-  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 }
 
 function makeCanvas(w, h){ const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
@@ -384,16 +404,16 @@ const PREVIEW_SIZES = { '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [900, 9
 const EXPORT_SIZES  = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080] };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
-renderer.setPixelRatio(1);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
-renderer.setSize(PREVIEW_SIZES['16:9'][0], PREVIEW_SIZES['16:9'][1], false);
-$('canvasWrap').appendChild(renderer.domElement);
+renderer.setSize(window.innerWidth, window.innerHeight);
+$('canvas-container').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(palette.bgStart);
-const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 2000);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);
 camera.position.set(0, 6, 22);
 
 const composer = new EffectComposer(renderer);
@@ -1629,13 +1649,13 @@ function regenerate(){
 }
 
 function updatePlayBtn(){
-  $('playBtn').textContent = state.playing ? '❚❚' : '▶';
+  $('playBtn').textContent = state.playing ? '❚❚ PAUSE' : '▶ PLAY';
 }
 
 function buildWorldButtons(){
   const grid = $('worldGrid');
   grid.innerHTML = WORLDS.map((w, i) =>
-    `<button class="btn text-left mono text-[10px] world-btn" data-world="${i}">${w.label}</button>`
+    `<button class="world-btn" data-world="${i}"><span>${w.label.toUpperCase()}</span></button>`
   ).join('');
   grid.addEventListener('click', e => {
     const b = e.target.closest('[data-world]');
@@ -1651,38 +1671,17 @@ function updateWorldButtons(){
   });
 }
 
-function fitStage(){
-  const stage = $('stage');
-  const wrap = $('canvasWrap');
-  const availW = stage.clientWidth - 32;
-  const availH = stage.clientHeight - 84 - 120;
-  const ratio = state.aspect === '16:9' ? [16, 9] : state.aspect === '9:16' ? [9, 16] : [1, 1];
-  let w = availW, h = w * ratio[1] / ratio[0];
-  if (h > availH){ h = availH; w = h * ratio[0] / ratio[1]; }
-  wrap.style.width = Math.max(64, w) + 'px';
-  wrap.style.height = Math.max(64, h) + 'px';
-}
-
 function applyAspect(aspect){
   state.aspect = aspect;
-  const [w, h] = PREVIEW_SIZES[aspect];
-  renderer.setSize(w, h, false);
-  composer.setSize(w, h);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
   document.querySelectorAll('.aspect-btn').forEach(b => b.classList.toggle('active', b.dataset.aspect === aspect));
-  fitStage();
 }
 
 function updateReadouts(){
   const bpm = audio.mode === 'demo' ? audio.demoBpm : (bpmTracker.bpm || '--');
   $('roBpm').textContent = bpm;
-  $('roBass').textContent = Math.round(smoothBands.bass * 100);
-  $('roBassBar').style.width = (smoothBands.bass * 100) + '%';
-  $('roMid').textContent = Math.round(smoothBands.mid * 100);
-  $('roMidBar').style.width = (smoothBands.mid * 100) + '%';
-  $('roHigh').textContent = Math.round(smoothBands.treble * 100);
-  $('roHighBar').style.width = (smoothBands.treble * 100) + '%';
+  $('roBass').textContent = String(Math.round(smoothBands.bass * 100)).padStart(3, '0');
+  $('roMid').textContent = String(Math.round(smoothBands.mid * 100)).padStart(3, '0');
+  $('roHigh').textContent = String(Math.round(smoothBands.treble * 100)).padStart(3, '0');
   const cur = audio.currentTime();
   $('timeNow').textContent = formatTime(cur);
   const dur = audio.mode === 'file' && audio.buffer ? audio.buffer.duration : 0;
@@ -1712,18 +1711,18 @@ function persistTakes(){
 function renderTakes(){
   const list = $('takesList');
   if (!takes.length){
-    list.innerHTML = '<div class="mono text-[10px] opacity-40">no takes saved yet</div>';
+    list.innerHTML = '<div style="font-size:.7rem;opacity:.5;">No takes saved yet.</div>';
     return;
   }
   list.innerHTML = takes.map(t => `
-    <div class="glass rounded-xl p-3 flex items-center justify-between gap-2">
-      <div class="min-w-0">
-        <div class="text-xs font-medium truncate">${t.name}</div>
-        <div class="mono text-[10px] opacity-50 truncate">seed ${t.seed} · ${(WORLDS[t.worldIndex] || {}).label || ''}</div>
+    <div class="take-item">
+      <div style="min-width:0;">
+        <div class="take-name">${t.name}</div>
+        <div class="take-meta">seed ${t.seed} · ${(WORLDS[t.worldIndex] || {}).label || ''}</div>
       </div>
-      <div class="flex gap-1 shrink-0">
-        <button class="btn mono text-[10px]" style="padding:4px 8px;" data-restore="${t.id}">↺</button>
-        <button class="btn mono text-[10px]" style="padding:4px 8px;" data-delete="${t.id}">✕</button>
+      <div class="take-actions">
+        <button data-restore="${t.id}" title="Restore">↺</button>
+        <button data-delete="${t.id}" title="Delete">✕</button>
       </div>
     </div>`).join('');
 }
@@ -1768,7 +1767,10 @@ async function exportVideo(){
   }
   exporting = true;
   btn.disabled = true;
-  btn.style.opacity = '0.5';
+  btn.classList.add('recording');
+  const prevRatio = renderer.getPixelRatio();
+  renderer.setPixelRatio(1);
+  composer.setPixelRatio(1);
   const prog = $('exportProgress');
   const bar = $('exportBar');
   const label = $('exportLabel');
@@ -1824,16 +1826,23 @@ async function exportVideo(){
     prog.classList.remove('hidden');
     label.textContent = 'export failed: ' + err.message;
   }finally{
-    applyAspect(state.aspect);
+    renderer.setPixelRatio(prevRatio);
+    composer.setPixelRatio(prevRatio);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
     exporting = false;
     btn.disabled = false;
-    btn.style.opacity = '1';
+    btn.classList.remove('recording');
   }
 }
 
 const clock = new THREE.Clock();
 let elapsed = 0;
 let roAccum = 0;
+let fpsFrames = 0;
+let fpsTime = performance.now();
 const smoothBands = { sub: 0, bass: 0, mid: 0, treble: 0, level: 0 };
 
 function animate(){
@@ -1854,6 +1863,13 @@ function animate(){
   }
   composer.render();
   camera.position.copy(basePos);
+  fpsFrames++;
+  const nowMs = performance.now();
+  if (nowMs - fpsTime >= 500){
+    $('stat-fps').textContent = Math.round(fpsFrames * 1000 / (nowMs - fpsTime));
+    fpsFrames = 0;
+    fpsTime = nowMs;
+  }
   if (state.playing && audio.mode === 'file' && audio.ctx) trackBpm(smoothBands.bass, audio.ctx.currentTime);
   roAccum += dt;
   if (roAccum > 0.1){ roAccum = 0; updateReadouts(); }
@@ -1865,7 +1881,17 @@ applyStyle('default_hologram', { switchWorld: false, rebuild: false });
 state.worldIndex = 0;
 regenerate();
 applyAspect('16:9');
-window.addEventListener('resize', fitStage);
+window.addEventListener('resize', () => {
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+});
+window.addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key.toLowerCase() === 'h') $('hudToggle').click();
+});
 
 $('aspectSwitch').addEventListener('click', e => {
   const b = e.target.closest('[data-aspect]');
@@ -1875,7 +1901,7 @@ $('aspectSwitch').addEventListener('click', e => {
 $('hudToggle').addEventListener('click', () => {
   state.hudVisible = !state.hudVisible;
   document.body.classList.toggle('hud-hidden', !state.hudVisible);
-  fitStage();
+  $('hudToggle').textContent = state.hudVisible ? '[HUD: ON]' : '[HUD: OFF]';
 });
 
 const dropzone = $('dropzone');
@@ -1896,7 +1922,7 @@ $('demoBtn').addEventListener('click', async () => {
   audio.mode = 'demo';
   audio.demoOffset = 0;
   audio.startDemo();
-  $('audioInfo').textContent = '⚡ demo-synth · 124 BPM · A minor';
+  $('audioInfo').textContent = '⚡ HOLO-SYNTH // 124 BPM // A MINOR';
 });
 
 let promptTimer = null;
