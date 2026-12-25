@@ -33,3 +33,10 @@ embedded optimized versions total ~1.9 MB.
 
 All other visuals (worlds 1–7, neon signs, billboards, rain, particles and all
 textures) are generated procedurally in code.
+
+## User-provided concept art (embedded JPEG data)
+Five cyberpunk concept images supplied by the project owner are embedded and used
+as in-world holographic billboards and a distant aerial backdrop in the Cyberpunk
+City world (Neon Canyon, Night Market, Chronos Works, Megastructure, aerial vista).
+They are art-directed references and textures, not scanned geometry; the districts
+themselves are built procedurally and from the CC0 models listed above.
