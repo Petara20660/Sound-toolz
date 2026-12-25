@@ -1,6 +1,6 @@
 # Mix Tools — HTML edition
 
-Two standalone, single-file web tools (no build step, no dependencies, no server).
+Three standalone, single-file web tools (no build step, no dependencies, no server).
 Upload audio in the browser, everything is processed locally with the Web Audio API —
 nothing is uploaded anywhere.
 
@@ -10,10 +10,11 @@ nothing is uploaded anywhere.
 |---|---|---|
 | `mix-doctor.html` | **Mix Doctor** (diagnosis) | Analyzes a finished stereo mix and produces a plain-English report: spectral deviations vs. a genre reference curve (Pop / Rock / EDM / Hip-Hop / Acoustic), approximate integrated LUFS, peak, crest factor, short-term dynamics, stereo correlation and bass mono-compatibility. |
 | `genre-snapshot.html` | **Genre Snapshot** (A/B) | Renders the same mix through three instant mastering styles — **A Streaming Pop**, **B Club Loud**, **C Vinyl Safe** — and lets you A/B them while playing (position stays in sync when you switch). Each snapshot shows approximate LUFS and can be exported as WAV. |
+| `tiny-visualizer.html` | **tiny.visualizer** (generative 3D music video studio) | Audio-reactive 3D visuals rendered with Three.js + UnrealBloom: 8 seeded worlds (underwater biodomes, crystal cavern, deep space, space station, space city, quantum tunnel, desert city, cyberpunk city), `.mp3`/`.wav` drag-and-drop plus a built-in demo-synth, sub/bass/mid/treble analysis, keyword prompt styling, and WebM video export (16:9 / 9:16 / 1:1) via `MediaRecorder`. |
 
 ## Embedding on your site
 
-Both files are self-contained. Either upload them as-is and link/iframe them:
+All three files are self-contained. Upload them as-is and link/iframe them:
 
 ```html
 <iframe src="/tools/mix-doctor.html" style="width:100%;min-height:1100px;border:0" loading="lazy" title="Mix Doctor"></iframe>
