@@ -1,7 +1,7 @@
 /* Numerical test: the MixFixer export package (encodeWav rewrite).
 
    Runs the REAL page code (encodeWav, truePeak, tpdf) extracted from
-   mixfixer.html, then verifies six properties:
+   mixfixer.html, then verifies seven properties:
 
    T1  True-peak accuracy     - a 997 Hz tone at -6.02 dBFS measures within
                                 0.1 dB of its theoretical true peak.
@@ -20,6 +20,12 @@
    T6  Source not mutated     - encodeWav works on copies: the caller's
                                 buffers (played by the live preview) are
                                 bit-identical after an export with ceiling.
+   T7  Level preserved        - a signal whose true peak is already below
+                                the -1 dBTP ceiling exports at the SAME level
+                                as the rendered fix (RMS within 0.05 dB,
+                                24-bit): the download never adds or removes
+                                gain, so it matches the on-page Fixed at
+                                100% strength with Equal loudness OFF.
 
    Usage:  node tests/export-package-test.js [path-to-mixfixer.html]
    (default path: ../mixfixer.html relative to this file)                     */
@@ -194,6 +200,24 @@ function decodeWav(buf) {
   let same = true;
   for (let i = 0; i < n; i++) if (L[i] !== beforeL[i] || R[i] !== beforeR[i]) { same = false; break; }
   check("T6 encodeWav does not mutate source buffers (playback/preview intact)", same);
+}
+
+/* ================= T7: download level == rendered fix level ================= */
+{
+  // true peak comfortably below the -1 dBTP ceiling -> encodeWav must apply
+  // NO gain trim: the exported file plays at exactly the rendered fix level.
+  const n = 48000, L = new Float32Array(n), R = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    L[i] = 0.5 * Math.sin(2 * Math.PI * 997 / SR * i) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.7 * i / SR));
+    R[i] = 0.5 * Math.sin(2 * Math.PI * 1323 / SR * i + 1.1);
+  }
+  const rms = a => Math.sqrt(a.reduce((t, x) => t + x * x, 0) / a.length);
+  const rmsIn = 10 * Math.log10((rms(L) * rms(L) + rms(R) * rms(R)) / 2);
+  const w = decodeWav(await blobBytes(encodeWav(L, R, SR, 24, -1)));
+  const rmsOut = 10 * Math.log10((rms(w.L) * rms(w.L) + rms(w.R) * rms(w.R)) / 2);
+  check("T7 download preserves the fix level when TP is below the ceiling (RMS within 0.05 dB)",
+        Math.abs(rmsOut - rmsIn) <= 0.05,
+        "in " + rmsIn.toFixed(3) + " dBFS vs out " + rmsOut.toFixed(3) + " dBFS (24-bit, no dither)");
 }
 
 console.log("\n" + (failed === 0 ? "ALL CHECKS PASSED" : failed + " CHECK(S) FAILED") +

@@ -63,6 +63,7 @@
   .tryrow button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 16px;font-size:13px;cursor:pointer;margin-left:8px}
   .tryrow button:hover{border-color:var(--accent)}
   .chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted);cursor:pointer;user-select:none}
+  .eqdb{color:var(--warn);font-weight:700;font-size:11px}
   .chk input{cursor:pointer}
   .pbtn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer}
   .pbtn:hover{border-color:var(--accent)}
@@ -185,7 +186,7 @@
       <div class="prow">
         <button class="abtn" id="abOrig">Original</button>
         <button class="abtn active" id="abFixed">Fixed</button>
-        <label class="chk"><input type="checkbox" id="eqLoud"> Equal loudness</label>
+        <label class="chk" title="Monitoring-only level compensation so Original and Fixed play equally loud. It NEVER affects the downloaded Fixed WAV — uncheck it to hear the exact export level."><input type="checkbox" id="eqLoud"> Equal loudness <span id="eqLoudDb" class="eqdb" hidden></span></label>
         <button class="pbtn" id="play">&#9654; Play</button>
         <div class="seek" id="seek"><canvas id="waveform" width="1200" height="36"></canvas></div>
         <div class="time" id="time">0:00 / 0:00</div>
@@ -222,7 +223,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: corr-meter (2026-12-21c)</span> MixFixer is a <b>pre-master</b>: the exported WAV carries a &minus;1 dBTP true-peak ceiling and TPDF dither (16-bit), so it is clip-safe for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a full mastering pass.
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: corr-meter (2026-12-21d)</span> MixFixer is a <b>pre-master</b>: the exported WAV carries a &minus;1 dBTP true-peak ceiling and TPDF dither (16-bit), so it is clip-safe for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a full mastering pass.
   </div>
 </div>
 
@@ -485,7 +486,7 @@ function encodeWav(L, R, sr, bits, ceilingDb){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: corr-meter (2026-12-21c)");
+console.info("MixFixer build: corr-meter (2026-12-21d)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -1255,6 +1256,7 @@ function finishFast(gen, intensity){
     $("legendFixed").style.display="inline";
     drawChart(lastShape, FIX.shape);
     updateCorrMeter(true);
+    updateCmpGain();
     const trims = [];
     if(Math.abs(st.bass) > 0.05) trims.push("bass "+(st.bass>0?"+":"")+st.bass.toFixed(1)+" dB");
     if(Math.abs(st.mid) > 0.05) trims.push("mid "+(st.mid>0?"+":"")+st.mid.toFixed(1)+" dB");
@@ -1435,12 +1437,15 @@ function selectAB(i){
 let cmpGain=null;
 function updateCmpGain(){
   if(!cmpGain || !audioCtx) return;
-  const db = ($("eqLoud") && $("eqLoud").checked && FIX && lastMetrics
-              && isFinite(lastMetrics.lufs) && isFinite(FIX.lufs))
-    ? Math.max(-24, Math.min(24, lastMetrics.lufs - FIX.lufs)) : 0;
+  const on = $("eqLoud") && $("eqLoud").checked && FIX && lastMetrics
+             && isFinite(lastMetrics.lufs) && isFinite(FIX.lufs);
+  const d  = on ? Math.max(-24, Math.min(24, lastMetrics.lufs - FIX.lufs)) : 0;
+  const db = (on && activeAB === 1) ? d : 0; // boost only the Fixed path, so A/B plays equally loud
   const g = Math.pow(10, db/20);
   if(cmpGain.gain.setTargetAtTime) cmpGain.gain.setTargetAtTime(g, audioCtx.currentTime, 0.03);
   else cmpGain.gain.value = g;
+  const tag = $("eqLoudDb");
+  if(tag){ tag.textContent = on ? (d>0?"+":"")+d.toFixed(1)+" dB" : ""; tag.hidden = !on; }
 }
 function play(){
   if(!lastBuffer) return;
