@@ -57,6 +57,8 @@ Manual test: open the file directly in a browser (double-click, file:// works), 
 
 ## Known MVP limitations (do not "fix" silently)
 
+Launch feedback / UI improvement notes live in `marketing/ui-feedback.md` (e.g. the Equal-loudness control is too hidden — first launch tester assumed the feature was missing; do not "fix" silently).
+
 - LUFS and peak are approximations, not certified metering.
 - The playback limiter is a safety soft-clip, not true-peak limiting; the **export** applies a −1 dBTP ceiling by gain-trimming the whole file (4× oversampled true-peak estimate) — it never pumps or re-limits individual peaks.
 - Reference comparison is heuristic guidance, not a mastering verdict.
