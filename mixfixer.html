@@ -223,7 +223,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: demo-song (2026-12-22a)</span> MixFixer is a <b>pre-master</b>: the exported WAV carries a &minus;1 dBTP true-peak ceiling and TPDF dither (16-bit), so it is clip-safe for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a full mastering pass.
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: demo-song (2026-12-22b)</span> MixFixer is a <b>pre-master</b>: the exported WAV carries a &minus;1 dBTP true-peak ceiling and TPDF dither (16-bit), so it is clip-safe for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a full mastering pass.
   </div>
 </div>
 
@@ -486,7 +486,7 @@ function encodeWav(L, R, sr, bits, ceilingDb){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: demo-song (2026-12-22a)");
+console.info("MixFixer build: demo-song (2026-12-22b)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
