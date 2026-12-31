@@ -120,7 +120,7 @@
     <div class="small">or click to choose a file &middot; stereo mixdown, up to ~10 minutes</div>
   </div>
   <input type="file" id="file" accept="audio/*" hidden>
-  <div class="tryrow">No file handy?<button id="demo">Try a demo track</button></div>
+  <div class="tryrow">No file handy?<button id="demo" title="Loads a 15 s excerpt of &quot;Like a feather&quot; by the developer">Try a demo track</button></div>
 
   <div class="row">
     <label for="genre">Reference genre:</label>
@@ -223,7 +223,7 @@
   </div>
 
   <div class="footer">
-    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: corr-meter (2026-12-21d)</span> MixFixer is a <b>pre-master</b>: the exported WAV carries a &minus;1 dBTP true-peak ceiling and TPDF dither (16-bit), so it is clip-safe for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a full mastering pass.
+    How to read this: the chart shows your mix's average spectrum (solid line) against the genre reference (dashed). The reference is a heuristic tonal-balance target, not a mastering rule — trust your ears and monitors first. Loudness is an approximate integrated LUFS; streaming platforms normalize around &minus;14 LUFS. <span id="buildtag">MixFixer build: demo-song (2026-12-22a)</span> MixFixer is a <b>pre-master</b>: the exported WAV carries a &minus;1 dBTP true-peak ceiling and TPDF dither (16-bit), so it is clip-safe for demos, references and SoundCloud; for a commercial release, finish it in your DAW with a full mastering pass.
   </div>
 </div>
 
@@ -486,7 +486,7 @@ function encodeWav(L, R, sr, bits, ceilingDb){
 
 /* ================= Analysis pipeline ================= */
 const $ = id => document.getElementById(id);
-console.info("MixFixer build: corr-meter (2026-12-21d)");
+console.info("MixFixer build: demo-song (2026-12-22a)");
 const drop=$("drop"), fileInput=$("file"), status=$("status"), meterWrap=$("meterWrap"),
       meter=$("meter"), results=$("results"), metrics=$("metrics"), findings=$("findings");
 
@@ -539,11 +539,25 @@ function synthDemo(ac, bassDb, airDb){
   return buf;
 }
 $("demo").addEventListener("click", ()=>{
-  lastFileBase = "demo";
-  status.textContent = "Synthesizing demo track ...";
+  lastFileBase = "Like a feather"; // export names: "Like a feather_mixfixer-fixed.wav"
   audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
-  status.textContent = "Demo track loaded \u2014 analyzing ...";
-  analyze(synthDemo(audioCtx, 6, -6));
+  if(audioCtx.state === "suspended") audioCtx.resume();
+  status.textContent = "Loading demo track (Like a feather) ...";
+  // the real demo is a 15 s excerpt of "Like a feather" served as a static file;
+  // try the paths it can live at, and fall back to the synthesized demo offline.
+  const urls = ["../media/demo-clip.mp3", "media/demo-clip.mp3", "/media/demo-clip.mp3"];
+  const attempt = i => {
+    if(i >= urls.length){
+      status.textContent = "Demo track loaded \u2014 analyzing ...";
+      analyze(synthDemo(audioCtx, 6, -6));
+      return;
+    }
+    fetch(urls[i]).then(r => { if(!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(ab => audioCtx.decodeAudioData(ab))
+      .then(buf => { status.textContent = "Demo track loaded \u2014 analyzing ..."; analyze(buf); })
+      .catch(() => attempt(i + 1));
+  };
+  attempt(0);
 });
 
 let audioCtx=null;
