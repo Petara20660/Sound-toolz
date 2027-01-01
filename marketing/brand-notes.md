@@ -24,16 +24,20 @@ different product form (browser extension vs. website), different audience
 - Confusion risk assessed as manageable: different product form, audience and
   pricing (free vs. $9), and the names are not identical.
 
+### Update 2026-12-22 (later the same day)
+- **TMview search for "MixMender": also NO RESULTS** — neither name is
+  registered anywhere. Both names are unregistered.
+- **Decision (founder): let it rest.** No rename, no trademark filing for now.
+- **Revisit trigger:** change the name (or file a trademark) only if actual
+  confusion occurs — e.g. users mixing up the two products, support mail
+  arriving for the wrong product, or search-result collisions that visibly
+  hurt. Until then the cost of a rename/filing outweighs the risk.
+
 ### Follow-ups (not scheduled)
-- [ ] Search TMview for **"MixMender"** itself — confirm nobody else holds it.
-- [ ] Consider securing the name:
-      PRH national trademark (~350 €, Finland) or EUIPO (~1000 €, whole EU —
-      more relevant given the Reddit-driven EU audience). Classes of interest:
-      9 (software), 41/42 (services/SaaS). The extension owner left their name
-      unregistered, so registering first pre-empts future confusion in both
-      directions.
-- [ ] Re-evaluate if MixMend ever registers a mark or the products start
-      competing for the same users.
+- [ ] If real confusion appears: first step is a PRH (~350 €) or EUIPO
+      (~1000 €) filing for MixMender, classes 9/42 — not a rename.
+- [ ] Re-evaluate if MixMend ever registers a mark or starts competing for
+      the same users.
 
 This is not legal advice; if a real conflict ever appears, consult a trademark
 professional.
